@@ -537,15 +537,12 @@ function TripWorkspace({
               <div className="ai-plan-bar">
                 <button
                   type="button"
-                  className="btn btn-ai ai-plan-open"
+                  className="btn ai-plan-open"
                   onClick={() => setDialog({ kind: 'ai-plan' })}
                   title="AI 일정 추천"
                 >
                   <span aria-hidden="true">✨</span> AI 일정 추천
                 </button>
-                <span className="ai-plan-hint">
-                  여행 조건만 고르면 Gemini가 동선을 짜서 일정에 넣어 드려요
-                </span>
               </div>
               <ItineraryView
                 places={schedulePlaces}
