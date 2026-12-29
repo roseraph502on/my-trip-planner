@@ -7,6 +7,7 @@ import { fmtWon } from '../utils/format';
 import { pushRoute } from '../utils/router';
 import Avatar from './Avatar';
 import ConfirmDialog from './ConfirmDialog';
+import JoinTripDialog from './JoinTripDialog';
 import TripDialog from './TripDialog';
 
 interface Props {
@@ -19,6 +20,7 @@ interface Props {
 type DialogState =
   | { kind: 'none' }
   | { kind: 'create' }
+  | { kind: 'join' }
   | { kind: 'edit'; trip: Trip }
   | { kind: 'delete'; trip: Trip };
 
@@ -100,6 +102,13 @@ export default function TripListView({ api, headerRight, listBack, topNav }: Pro
             disabled={sampleBusy}
           >
             {sampleBusy ? '불러오는 중…' : '📥 기본 일정 불러오기'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-lg"
+            onClick={() => setDialog({ kind: 'join' })}
+          >
+            🔑 초대 코드로 참여
           </button>
         </div>
 
@@ -239,6 +248,18 @@ export default function TripListView({ api, headerRight, listBack, topNav }: Pro
             const id = await api.createTrip(input);
             if (id) openTrip(id);
             return id !== null;
+          }}
+        />
+      )}
+      {dialog.kind === 'join' && (
+        <JoinTripDialog
+          onClose={() => setDialog({ kind: 'none' })}
+          onJoin={async (code) => {
+            const res = await api.joinTripByCode(code);
+            if (res.ok && res.tripId) {
+              openTrip(res.tripId);
+            }
+            return res;
           }}
         />
       )}
