@@ -19,6 +19,7 @@ import {
   replaceRoute,
   useRoute,
 } from '../utils/router';
+import AiPlanButton from './AiPlanButton';
 import AiPlanDialog from './AiPlanDialog';
 import Avatar from './Avatar';
 import BudgetItemDialog from './BudgetItemDialog';
@@ -534,16 +535,7 @@ function TripWorkspace({
           )}
           {view === 'itinerary' && (
             <>
-              <div className="ai-plan-bar">
-                <button
-                  type="button"
-                  className="btn ai-plan-open"
-                  onClick={() => setDialog({ kind: 'ai-plan' })}
-                  title="AI 일정 추천"
-                >
-                  <span aria-hidden="true">✨</span> AI 일정 추천
-                </button>
-              </div>
+              <AiPlanButton onClick={() => setDialog({ kind: 'ai-plan' })} />
               <ItineraryView
                 places={schedulePlaces}
                 daysMeta={daysMeta}
