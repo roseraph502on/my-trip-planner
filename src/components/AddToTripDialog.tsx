@@ -21,7 +21,8 @@ interface Props {
   /** 담을 일차 기본 선택 — 0 = ♥ 위시리스트(날짜 미정) */
   defaultDay?: number;
   onClose: () => void;
-  onOpenPlanner: () => void;
+  /** 내 여행에서 보기 — tripId 를 주면 그 여행 상세(`/trips/{tripId}`)로 이동 */
+  onOpenPlanner: (tripId?: string) => void;
 }
 
 type GeoState =
@@ -225,8 +226,7 @@ export default function AddToTripDialog({
               type="button"
               className="btn btn-primary"
               onClick={() => {
-                api.openTrip(done.tripId);
-                onOpenPlanner();
+                onOpenPlanner(done.tripId);
               }}
             >
               내 여행에서 보기 →

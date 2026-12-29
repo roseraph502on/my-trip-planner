@@ -12,6 +12,13 @@ import type {
 } from '../types';
 import { buildDaysMeta, dateRangeText, nightsText } from '../utils/date';
 import { gmapDir, gmapSearch } from '../utils/geo';
+import {
+  backOrReplace,
+  isHomePath,
+  pushRoute,
+  replaceRoute,
+  useRoute,
+} from '../utils/router';
 import Avatar from './Avatar';
 import BudgetItemDialog from './BudgetItemDialog';
 import BudgetView from './BudgetView';
@@ -29,53 +36,57 @@ import WishlistView from './WishlistView';
 
 interface PlannerProps {
   api: PlannerApi;
+  /** 현재 URL `/trips/{tripId}` 의 여행 ID — null 이면 여행 목록 화면 */
+  activeTripId: string | null;
   headerRight?: ReactNode;
   listBack?: { label: string; onClick: () => void };
   /** 여행 목록 헤더의 화면 전환 탭 (내 여행 ↔ 🌍 여행 가이드) */
   topNav?: ReactNode;
-  /** 🌍 여행 가이드로 이동 — cityId를 주면 그 도시 상세를 바로 연다 */
-  onOpenGuide: (cityId?: string | null) => void;
+}
+
+/** 여행 상세 → 여행 목록: 직전 화면이 홈이면 뒤로가기, 아니면 홈으로 교체 */
+function backToTripList(): void {
+  backOrReplace({ name: 'home' }, isHomePath);
 }
 
 /** 여행 목록(선택된 여행 없음) ↔ 여행 상세 화면 전환 */
-export default function Planner({ api, headerRight, listBack, topNav, onOpenGuide }: PlannerProps) {
-  if (!api.selectedTripId) {
+export default function Planner({ api, activeTripId, headerRight, listBack, topNav }: PlannerProps) {
+  if (!activeTripId) {
     return (
       <TripListView
         api={api}
         headerRight={headerRight}
         listBack={listBack}
         topNav={topNav}
-        onOpenGuide={onOpenGuide}
       />
     );
   }
   return (
     <TripDetail
-      key={api.selectedTripId}
+      key={activeTripId}
+      tripId={activeTripId}
       api={api}
       headerRight={headerRight}
       topNav={topNav}
-      onOpenGuide={onOpenGuide}
     />
   );
 }
 
 function TripDetail({
+  tripId,
   api,
   headerRight,
   topNav,
-  onOpenGuide,
 }: {
+  tripId: string;
   api: PlannerApi;
   headerRight?: ReactNode;
   topNav?: ReactNode;
-  onOpenGuide: (cityId?: string | null) => void;
 }) {
   const topbar = (
     <header className="appbar planner-topbar">
       <div className="appbar-left">
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => api.openTrip(null)}>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={backToTripList}>
           ← 여행 목록
         </button>
         {topNav && <span className="detail-topnav">{topNav}</span>}
@@ -84,8 +95,13 @@ function TripDetail({
     </header>
   );
 
-  if (!api.bundle) {
-    if (api.bundleError) {
+  const bundle =
+    api.selectedTripId === tripId && api.bundle && api.bundle.trip.id === tripId
+      ? api.bundle
+      : null;
+
+  if (!bundle) {
+    if (api.selectedTripId === tripId && api.bundleError) {
       return (
         <div className="page">
           {topbar}
@@ -93,7 +109,7 @@ function TripDetail({
             <div className="error-box" role="alert">
               <strong>여행을 열 수 없어요.</strong>
               <p>{api.bundleError}</p>
-              <button type="button" className="btn btn-primary" onClick={() => api.openTrip(null)}>
+              <button type="button" className="btn btn-primary" onClick={backToTripList}>
                 ← 여행 목록으로
               </button>
             </div>
@@ -116,10 +132,9 @@ function TripDetail({
   return (
     <TripWorkspace
       api={api}
-      bundle={api.bundle}
+      bundle={bundle}
       headerRight={headerRight}
       topNav={topNav}
-      onOpenGuide={onOpenGuide}
     />
   );
 }
@@ -166,22 +181,37 @@ function TripWorkspace({
   bundle,
   headerRight,
   topNav,
-  onOpenGuide,
 }: {
   api: PlannerApi;
   bundle: TripBundle;
   headerRight?: ReactNode;
   topNav?: ReactNode;
-  onOpenGuide: (cityId?: string | null) => void;
 }) {
   const { trip, places, budgetItems, checklist } = bundle;
   const push = useToast();
+  const route = useRoute();
+  // 보기 탭은 URL 쿼리(`/trips/{id}?tab=wish|budget|checklist`)가 결정한다. 기본은 일정.
+  const view: ViewKey = route.name === 'trip' && route.tab ? route.tab : 'itinerary';
   const guideMatches = useMemo(
     () => matchGuideCities(`${trip.dest} ${trip.title}`).slice(0, 2),
     [trip.dest, trip.title],
   );
 
-  const [view, setView] = useState<ViewKey>('itinerary');
+  useEffect(() => {
+    document.title = `${trip.title} — 나만의 트리플`;
+  }, [trip.title]);
+
+  // 여행 안의 보기 탭 전환은 히스토리를 늘리지 않고 URL만 교체한다.
+  // (그래서 ‘← 여행 목록’ 뒤로가기가 여행 목록으로 곧장 이어지고, F5 새로고침에도 탭이 유지됨)
+  const openTripTab = (key: ViewKey) => {
+    replaceRoute({ name: 'trip', tripId: trip.id, tab: key === 'itinerary' ? null : key });
+  };
+  const resetTripTab = () => {
+    if (route.name === 'trip' && route.tab) {
+      replaceRoute({ name: 'trip', tripId: trip.id, tab: null });
+    }
+  };
+
   const [day, setDay] = useState<DayKey>('all');
   const [active, setActive] = useState<ActivePlace | null>(null);
   const [fitSignal, setFitSignal] = useState(0);
@@ -264,7 +294,7 @@ function TripWorkspace({
   };
 
   const selectView = (key: ViewKey) => {
-    setView(key);
+    if (key !== view) openTripTab(key);
     if (key === 'wish' || view === 'wish') {
       setActive(null);
       setFitSignal((s) => s + 1);
@@ -290,7 +320,7 @@ function TripWorkspace({
 
   const handleMarkerSelect = (id: string) => {
     // 위시 탭의 ♥ 핀은 위시 탭에 머문 채 해당 위시 카드로 포커스한다.
-    if (view !== 'wish' && view !== 'itinerary') setView('itinerary');
+    if (view !== 'wish' && view !== 'itinerary') resetTripTab();
     setActive({ id, source: 'marker' });
   };
 
@@ -327,7 +357,7 @@ function TripWorkspace({
     }
     push(`‘${p.title}’을(를) DAY ${targetDay}로 옮겼어요.`, 'ok');
     setDay(targetDay);
-    setView('itinerary');
+    if (view !== 'itinerary') resetTripTab();
     setFitSignal((s) => s + 1);
     scrollContentTop();
   };
@@ -360,7 +390,7 @@ function TripWorkspace({
             <button
               type="button"
               className="btn btn-ghost btn-sm"
-              onClick={() => api.openTrip(null)}
+              onClick={backToTripList}
             >
               ← 여행 목록
             </button>
@@ -428,7 +458,7 @@ function TripWorkspace({
                   key={c.id}
                   type="button"
                   className="btn btn-sm btn-guide city-guide-btn"
-                  onClick={() => onOpenGuide(c.id)}
+                  onClick={() => pushRoute({ name: 'city', cityId: c.id, tab: 'spots' })}
                 >
                   🌍 {shortCityName(c)} 가이드 보기
                 </button>

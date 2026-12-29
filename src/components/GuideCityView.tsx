@@ -24,6 +24,10 @@ import {
   wishlistItemFromFood,
   wishlistItemFromSpot,
 } from '../data/wishlistStore';
+import {
+  buildShareUrl,
+  copyTextToClipboard,
+} from '../utils/router';
 import { useToast } from './Toast';
 
 interface Props {
@@ -55,6 +59,14 @@ export default function GuideCityView({ city, tab, onTabChange, onBack, onAdd }:
     );
   };
 
+  // 현재 도시·탭의 고유 링크를 클립보드에 복사 (예: https://…/guide/osaka?tab=foods)
+  const handleShare = async () => {
+    const url = buildShareUrl({ name: 'city', cityId: city.id, tab });
+    const ok = await copyTextToClipboard(url);
+    if (ok) push('링크가 복사됐어요!', 'ok');
+    else push('링크를 복사하지 못했어요. 주소창의 주소를 복사해 주세요.', 'error');
+  };
+
   return (
     <main className="guide-city" aria-label={`${city.country} ${city.name} 가이드`}>
       <div className="gcity-bar">
@@ -64,6 +76,15 @@ export default function GuideCityView({ city, tab, onTabChange, onBack, onAdd }:
         <span className="gcity-bar-crumb">
           {city.flag} {city.country} · {city.name}
         </span>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm gcity-share-btn"
+          onClick={() => void handleShare()}
+          title="이 가이드 링크 복사"
+          aria-label={`${shortCityName(city)} 가이드 링크 공유`}
+        >
+          <span aria-hidden="true">🔗</span> 공유
+        </button>
       </div>
 
       <section className="city-banner" style={{ background: city.heroBg }}>

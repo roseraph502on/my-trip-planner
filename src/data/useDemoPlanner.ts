@@ -62,7 +62,8 @@ function loadInitial(): { trips: TripBundle[]; firstSelected: string | null } {
     inviteCode: generateInviteCode(),
     now,
   });
-  return { trips: [sample], firstSelected: DEMO_SAMPLE_ID };
+  // 선택된 여행은 이제 URL(/trips/{id})이 결정한다 — 첫 화면(/)은 여행 목록.
+  return { trips: [sample], firstSelected: null };
 }
 
 /** 로그인 없이 체험하는 데모 모드 — localStorage 에 저장 */

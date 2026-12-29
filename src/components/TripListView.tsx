@@ -4,6 +4,7 @@ import { matchGuideCities, shortCityName } from '../data/travelGuide';
 import type { Trip } from '../types';
 import { dateRangeText, nightsText } from '../utils/date';
 import { fmtWon } from '../utils/format';
+import { pushRoute } from '../utils/router';
 import Avatar from './Avatar';
 import ConfirmDialog from './ConfirmDialog';
 import TripDialog from './TripDialog';
@@ -13,7 +14,6 @@ interface Props {
   headerRight?: ReactNode;
   listBack?: { label: string; onClick: () => void };
   topNav?: ReactNode;
-  onOpenGuide: (cityId?: string | null) => void;
 }
 
 type DialogState =
@@ -22,16 +22,21 @@ type DialogState =
   | { kind: 'edit'; trip: Trip }
   | { kind: 'delete'; trip: Trip };
 
-export default function TripListView({ api, headerRight, listBack, topNav, onOpenGuide }: Props) {
+export default function TripListView({ api, headerRight, listBack, topNav }: Props) {
   const [dialog, setDialog] = useState<DialogState>({ kind: 'none' });
   const [sampleBusy, setSampleBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
+  const openTrip = (tripId: string) => {
+    pushRoute({ name: 'trip', tripId });
+  };
+
   const handleSample = async () => {
     if (sampleBusy) return;
     setSampleBusy(true);
-    await api.addSampleTrip();
+    const id = await api.addSampleTrip();
     setSampleBusy(false);
+    if (id) openTrip(id);
   };
 
   const handleDelete = async () => {
@@ -46,7 +51,7 @@ export default function TripListView({ api, headerRight, listBack, topNav, onOpe
     if (e.target !== e.currentTarget) return;
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      api.openTrip(id);
+      openTrip(id);
     }
   };
 
@@ -131,7 +136,7 @@ export default function TripListView({ api, headerRight, listBack, topNav, onOpe
                     role="button"
                     tabIndex={0}
                     aria-label={`${t.title} 일정 열기`}
-                    onClick={() => api.openTrip(t.id)}
+                    onClick={() => openTrip(t.id)}
                     onKeyDown={(e) => onCardKey(e, t.id)}
                   >
                     <div className="trip-card-top">
@@ -189,7 +194,7 @@ export default function TripListView({ api, headerRight, listBack, topNav, onOpe
                               className="btn btn-sm btn-guide city-guide-btn"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                onOpenGuide(c.id);
+                                pushRoute({ name: 'city', cityId: c.id, tab: 'spots' });
                               }}
                             >
                               🌍 {shortCityName(c)} 가이드 보기
@@ -232,6 +237,7 @@ export default function TripListView({ api, headerRight, listBack, topNav, onOpe
           onClose={() => setDialog({ kind: 'none' })}
           onSave={async (input) => {
             const id = await api.createTrip(input);
+            if (id) openTrip(id);
             return id !== null;
           }}
         />

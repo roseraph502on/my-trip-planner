@@ -2775,11 +2775,17 @@ a {
   margin-bottom: 10px;
 }
 .gcity-bar-crumb {
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 12px;
   font-weight: 700;
   color: var(--ink-2);
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gcity-share-btn {
+  flex: 0 0 auto;
   white-space: nowrap;
 }
 .city-banner {

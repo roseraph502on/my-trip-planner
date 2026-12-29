@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import Avatar from './components/Avatar';
 import Guide from './components/Guide';
 import Landing from './components/Landing';
@@ -6,15 +6,23 @@ import MyWishlist from './components/MyWishlist';
 import Planner from './components/Planner';
 import ScreenTabs from './components/ScreenTabs';
 import { ToastProvider, useToast } from './components/Toast';
+import type { PlannerApi } from './data/plannerApi';
+import { getGuideCity, shortCityName } from './data/travelGuide';
 import { useAuthSession } from './data/useAuthSession';
 import { useDemoPlanner } from './data/useDemoPlanner';
 import { useFirebasePlanner } from './data/useFirebasePlanner';
-import type { GuideTab } from './data/travelGuide';
 import { useWishlist } from './data/wishlistStore';
 import { firebaseReady } from './firebase';
 import type { PushToast, SessionUser } from './types';
-
-type Screen = 'planner' | 'guide';
+import {
+  backOrReplace,
+  isWishlistPath,
+  pushRoute,
+  removeQueryParam,
+  replaceRoute,
+  useRouteSnapshot,
+  type AppRoute,
+} from './utils/router';
 
 /** 상단 헤더 우측 — 내 계정 바로 왼쪽의 ‘♡ 위시리스트’ 버튼 (모든 워크스페이스 화면 공통) */
 function HeaderWishButton({ onClick }: { onClick: () => void }) {
@@ -36,24 +44,6 @@ function HeaderWishButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-/** 워크스페이스(데모/Firebase) 공통 — 내 여행 ↔ 🌍 여행 가이드 화면 전환 상태 */
-function useWorkspaceNav(initialScreen: Screen) {
-  const [screen, setScreen] = useState<Screen>(initialScreen);
-  const [guideCity, setGuideCity] = useState<string | null>(null);
-  const [guideTab, setGuideTab] = useState<GuideTab>('spots');
-
-  const openGuide = useCallback((cityId?: string | null) => {
-    if (cityId !== undefined) setGuideCity(cityId);
-    setScreen('guide');
-    window.scrollTo({ top: 0, behavior: 'auto' });
-  }, []);
-  const openPlanner = useCallback(() => {
-    setScreen('planner');
-    window.scrollTo({ top: 0, behavior: 'auto' });
-  }, []);
-  return { screen, guideCity, setGuideCity, guideTab, setGuideTab, openGuide, openPlanner };
-}
-
 const PENDING_KEY = 'my-trip-pending-invite';
 
 function normalizeCode(raw: string | null | undefined): string | null {
@@ -73,14 +63,43 @@ function readInviteFromUrl(): string | null {
 }
 
 function clearInviteFromUrl(): void {
-  try {
-    const url = new URL(window.location.href);
-    if (!url.searchParams.has('invite')) return;
-    url.searchParams.delete('invite');
-    window.history.replaceState({}, '', url.pathname + (url.search || '') + url.hash);
-  } catch {
-    // ignore
-  }
+  removeQueryParam('invite');
+}
+
+/** 위시리스트 닫기 — 직전 화면이 앱 안에 있으면 뒤로가기, 아니면 홈으로 */
+function closeWishlist(): void {
+  backOrReplace({ name: 'home' }, (prev) => !isWishlistPath(prev));
+}
+
+/**
+ * URL ↔ 플래너 api 동기화
+ *  - `/trips/{tripId}` 이면 해당 여행을 열고, 그 외 경로면 닫는다.
+ *  - `/trips/{tripId}` 인데 내 여행 목록에 없는 여행이면 안내 토스트 후 `/` 로 이동.
+ */
+function useWorkspaceRouting(
+  api: PlannerApi,
+  route: AppRoute,
+  push: PushToast,
+  opts: { ready: boolean; guard?: boolean; graceMs?: number },
+) {
+  const activeTripId = route.name === 'trip' ? route.tripId : null;
+
+  useEffect(() => {
+    if (api.selectedTripId !== activeTripId) api.openTrip(activeTripId);
+  }, [activeTripId, api.selectedTripId, api.openTrip]);
+
+  const { ready, guard = false, graceMs = 0 } = opts;
+  useEffect(() => {
+    if (route.name !== 'trip') return;
+    if (!ready || guard) return;
+    if (api.trips.some((t) => t.id === route.tripId)) return;
+    const timer = window.setTimeout(() => {
+      if (api.trips.some((t) => t.id === route.tripId)) return;
+      push('여행을 찾을 수 없어요. 여행 목록으로 이동할게요.', 'error');
+      replaceRoute({ name: 'home' });
+    }, graceMs);
+    return () => window.clearTimeout(timer);
+  }, [route, ready, guard, graceMs, api.trips, push]);
 }
 
 export default function App() {
@@ -94,8 +113,9 @@ export default function App() {
 function AppInner() {
   const push = useToast();
   const auth = useAuthSession(push);
+  const snap = useRouteSnapshot();
+  const route = snap.route;
   const [demo, setDemo] = useState(false);
-  const [demoStart, setDemoStart] = useState<Screen>('planner');
   const [signingIn, setSigningIn] = useState(false);
   const [pendingInvite, setPendingInvite] = useState<string | null>(null);
 
@@ -119,6 +139,40 @@ function AppInner() {
     }
   }, []);
 
+  // 알 수 없는 경로는 홈(/)으로 정리
+  useEffect(() => {
+    if (!snap.known) replaceRoute({ name: 'home' });
+  }, [snap.known, snap.href]);
+
+  // 존재하지 않는 도시 ID → 가이드 홈으로
+  useEffect(() => {
+    if (route.name === 'city' && !getGuideCity(route.cityId)) {
+      push('도시 가이드를 찾을 수 없어요. 가이드 목록으로 이동할게요.', 'error');
+      replaceRoute({ name: 'guide' });
+    }
+  }, [route, push]);
+
+  // 비로그인 상태에서 /guide · /guide/{city} · /wishlist · /trips/{id} 로 바로 들어오면
+  // 데모 저장소 기반 워크스페이스로 즉시 연다 (랜딩으로 튕기지 않음).
+  const needsWorkspace = route.name !== 'home';
+  useEffect(() => {
+    if (!auth.user && needsWorkspace && !demo) setDemo(true);
+  }, [auth.user, needsWorkspace, demo]);
+  const inDemo = !auth.user && (demo || needsWorkspace);
+
+  // 화면별 <title>
+  useEffect(() => {
+    let title = '나만의 트리플 — 멀티 트립 플래너';
+    if (route.name === 'guide') title = '세계 여행 가이드 — 나만의 트리플';
+    else if (route.name === 'city') {
+      const city = getGuideCity(route.cityId);
+      title = `${city ? shortCityName(city) : route.cityId} 가이드 — 나만의 트리플`;
+    } else if (route.name === 'wishlist') title = '나의 위시리스트 — 나만의 트리플';
+    else if (route.name === 'trip') title = '여행 일정 — 나만의 트리플';
+    else if (inDemo || auth.user) title = '내 여행 — 나만의 트리플';
+    document.title = title;
+  }, [route, inDemo, auth.user]);
+
   const handleSignIn = useCallback(() => {
     setDemo(false);
     setSigningIn(true);
@@ -135,6 +189,12 @@ function AppInner() {
     clearInviteFromUrl();
   }, []);
 
+  const handleSignOut = useCallback(() => {
+    setDemo(false);
+    replaceRoute({ name: 'home' });
+    void auth.signOut();
+  }, [auth]);
+
   if (auth.loading) {
     return (
       <div className="boot-screen">
@@ -144,11 +204,11 @@ function AppInner() {
     );
   }
 
-  if (demo) {
+  if (inDemo) {
     return (
       <DemoWorkspace
+        route={route}
         push={push}
-        initialScreen={demoStart}
         onExit={() => setDemo(false)}
         onSignIn={handleSignIn}
       />
@@ -158,11 +218,12 @@ function AppInner() {
   if (auth.user) {
     return (
       <LiveWorkspace
+        route={route}
         user={auth.user}
         push={push}
         pendingInvite={pendingInvite}
         onInviteHandled={handleInviteHandled}
-        onSignOut={() => void auth.signOut()}
+        onSignOut={handleSignOut}
       />
     );
   }
@@ -172,88 +233,115 @@ function AppInner() {
       firebaseReady={firebaseReady}
       inviteCode={pendingInvite}
       onSignIn={handleSignIn}
-      onDemo={() => {
-        setDemoStart('planner');
-        setDemo(true);
-      }}
+      onDemo={() => setDemo(true)}
       onGuide={() => {
-        setDemoStart('guide');
         setDemo(true);
+        pushRoute({ name: 'guide' });
       }}
       signingIn={signingIn}
     />
   );
 }
 
+function WorkspaceScreen({
+  api,
+  route,
+  headerRight,
+  listBack,
+}: {
+  api: PlannerApi;
+  route: AppRoute;
+  headerRight: ReactNode;
+  listBack?: { label: string; onClick: () => void };
+}) {
+  if (route.name === 'guide' || route.name === 'city') {
+    return <Guide api={api} headerRight={headerRight} />;
+  }
+  const activeTripId = route.name === 'trip' ? route.tripId : null;
+  return (
+    <Planner
+      api={api}
+      activeTripId={activeTripId}
+      listBack={listBack}
+      headerRight={headerRight}
+      topNav={
+        <ScreenTabs
+          active="planner"
+          onPlanner={() => {}}
+          onGuide={() => pushRoute({ name: 'guide' })}
+        />
+      }
+    />
+  );
+}
+
+function WorkspaceWishlist({ api }: { api: PlannerApi }) {
+  return (
+    <MyWishlist
+      api={api}
+      onClose={closeWishlist}
+      onOpenPlanner={(tripId) => {
+        pushRoute(tripId ? { name: 'trip', tripId } : { name: 'home' });
+      }}
+    />
+  );
+}
+
 function DemoWorkspace({
+  route,
   push,
-  initialScreen,
   onExit,
   onSignIn,
 }: {
+  route: AppRoute;
   push: PushToast;
-  initialScreen: Screen;
   onExit: () => void;
   onSignIn: () => void;
 }) {
   const api = useDemoPlanner(push);
-  const nav = useWorkspaceNav(initialScreen);
-  const [wishOpen, setWishOpen] = useState(false);
+  useWorkspaceRouting(api, route, push, { ready: true });
+  const wishlistOpen = route.name === 'wishlist';
   const headerRight = (
     <>
       <span className="mode-badge">데모 체험</span>
-      <HeaderWishButton onClick={() => setWishOpen(true)} />
+      <HeaderWishButton onClick={() => pushRoute({ name: 'wishlist' })} />
       <button type="button" className="btn btn-google btn-sm" onClick={onSignIn}>
         Google로 로그인
       </button>
     </>
   );
 
-  const screen =
-    nav.screen === 'guide' ? (
-      <Guide
-        api={api}
-        headerRight={headerRight}
-        onOpenPlanner={nav.openPlanner}
-        cityId={nav.guideCity}
-        onCityChange={nav.setGuideCity}
-        tab={nav.guideTab}
-        onTabChange={nav.setGuideTab}
-      />
-    ) : (
-      <Planner
-        api={api}
-        listBack={{ label: '체험 종료', onClick: onExit }}
-        headerRight={headerRight}
-        topNav={<ScreenTabs active="planner" onPlanner={() => {}} onGuide={() => nav.openGuide(null)} />}
-        onOpenGuide={nav.openGuide}
-      />
-    );
-
   return (
     <>
-      {screen}
-      {wishOpen && (
-        <MyWishlist
+      {wishlistOpen ? (
+        <WorkspaceScreen
           api={api}
-          onClose={() => setWishOpen(false)}
-          onOpenPlanner={() => {
-            setWishOpen(false);
-            nav.openPlanner();
-          }}
+          route={{ name: 'home' }}
+          headerRight={headerRight}
+          listBack={{ label: '체험 종료', onClick: onExit }}
+        />
+      ) : (
+        <WorkspaceScreen
+          api={api}
+          route={route}
+          headerRight={headerRight}
+          listBack={{ label: '체험 종료', onClick: onExit }}
         />
       )}
+      {wishlistOpen && <WorkspaceWishlist api={api} />}
     </>
   );
 }
 
 function LiveWorkspace({
+  route,
   user,
   push,
   pendingInvite,
   onInviteHandled,
   onSignOut,
 }: {
+  route: AppRoute;
   user: SessionUser;
   push: PushToast;
   pendingInvite: string | null;
@@ -261,11 +349,8 @@ function LiveWorkspace({
   onSignOut: () => void;
 }) {
   const api = useFirebasePlanner({ user, push });
-  const nav = useWorkspaceNav('planner');
-  const [wishOpen, setWishOpen] = useState(false);
+  const [joiningInvite, setJoiningInvite] = useState(false);
   const joinStarted = useRef(false);
-  const apiRef = useRef(api);
-  apiRef.current = api;
 
   useEffect(() => {
     if (!pendingInvite) {
@@ -275,17 +360,30 @@ function LiveWorkspace({
     if (joinStarted.current) return;
     if (api.tripsLoading) return;
     joinStarted.current = true;
+    setJoiningInvite(true);
     void (async () => {
-      const res = await apiRef.current.joinTripByCode(pendingInvite);
+      const res = await api.joinTripByCode(pendingInvite);
+      setJoiningInvite(false);
       onInviteHandled();
-      if (res.ok) push('초대받은 여행에 합류했어요! 🎉', 'ok');
-      else push(res.error ?? '초대 링크를 처리하지 못했어요.', 'error');
+      if (res.ok) {
+        push('초대받은 여행에 합류했어요! 🎉', 'ok');
+        if (res.tripId) replaceRoute({ name: 'trip', tripId: res.tripId });
+      } else {
+        push(res.error ?? '초대 링크를 처리하지 못했어요.', 'error');
+      }
     })();
-  }, [pendingInvite, api.tripsLoading, onInviteHandled, push]);
+  }, [pendingInvite, api, onInviteHandled, push]);
 
+  useWorkspaceRouting(api, route, push, {
+    ready: !api.tripsLoading,
+    guard: pendingInvite !== null || joiningInvite,
+    graceMs: 900,
+  });
+
+  const wishlistOpen = route.name === 'wishlist';
   const headerRight = (
     <>
-      <HeaderWishButton onClick={() => setWishOpen(true)} />
+      <HeaderWishButton onClick={() => pushRoute({ name: 'wishlist' })} />
       <span className="user-chip" title={user.email}>
         <Avatar name={user.name} photoURL={user.photoURL} size={24} />
         <span className="user-name">{user.name}</span>
@@ -296,39 +394,14 @@ function LiveWorkspace({
     </>
   );
 
-  const screen =
-    nav.screen === 'guide' ? (
-      <Guide
-        api={api}
-        headerRight={headerRight}
-        onOpenPlanner={nav.openPlanner}
-        cityId={nav.guideCity}
-        onCityChange={nav.setGuideCity}
-        tab={nav.guideTab}
-        onTabChange={nav.setGuideTab}
-      />
-    ) : (
-      <Planner
-        api={api}
-        headerRight={headerRight}
-        topNav={<ScreenTabs active="planner" onPlanner={() => {}} onGuide={() => nav.openGuide(null)} />}
-        onOpenGuide={nav.openGuide}
-      />
-    );
-
   return (
     <>
-      {screen}
-      {wishOpen && (
-        <MyWishlist
-          api={api}
-          onClose={() => setWishOpen(false)}
-          onOpenPlanner={() => {
-            setWishOpen(false);
-            nav.openPlanner();
-          }}
-        />
+      {wishlistOpen ? (
+        <WorkspaceScreen api={api} route={{ name: 'home' }} headerRight={headerRight} />
+      ) : (
+        <WorkspaceScreen api={api} route={route} headerRight={headerRight} />
       )}
+      {wishlistOpen && <WorkspaceWishlist api={api} />}
     </>
   );
 }

@@ -24,7 +24,7 @@ import { useToast } from './Toast';
 interface Props {
   api: PlannerApi;
   onClose: () => void;
-  onOpenPlanner: () => void;
+  onOpenPlanner: (tripId?: string) => void;
 }
 
 type Filter = 'all' | 'guide' | 'custom';

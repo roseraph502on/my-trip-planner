@@ -1,4 +1,4 @@
-import { useMemo, useState, type KeyboardEvent } from 'react';
+import { useMemo, type KeyboardEvent } from 'react';
 import {
   GUIDE_CITIES,
   GUIDE_REGION_LABEL,
@@ -16,6 +16,7 @@ import {
   type GuideCity,
   type GuideRegionId,
 } from '../data/travelGuide';
+import { defaultSortDir, replaceRoute, useRoute, type GuideRegionKey } from '../utils/router';
 
 type SortId = (typeof GUIDE_SORTS)[number]['id'];
 type SortDir = 'asc' | 'desc';
@@ -31,11 +32,37 @@ const TOTAL_PLACES = GUIDE_CITIES.reduce(
 );
 
 export default function GuideHome({ onOpenCity }: Props) {
-  const [region, setRegion] = useState<GuideRegionId>('all');
-  const [sort, setSort] = useState<SortId>('default');
-  const [dir, setDir] = useState<SortDir>('asc');
-  const [query, setQuery] = useState('');
+  // 필터·정렬·검색은 URL(`/guide?region=&sort=&dir=&q=`)을 단일 상태로 사용한다.
+  const route = useRoute();
+  const routeQ = route.name === 'guide' ? route : null;
+  const region: GuideRegionId = routeQ?.region ?? 'all';
+  const sort: SortId = routeQ?.sort ?? 'default';
+  const dir: SortDir =
+    routeQ?.dir ?? (sort === 'default' ? 'asc' : defaultSortDir(sort));
+  const query = routeQ?.q ?? '';
   const month = currentMonth();
+
+  const applyFilters = (
+    next: Partial<{ region: GuideRegionId; sort: SortId; dir: SortDir; query: string }>,
+  ) => {
+    const nRegion = next.region ?? region;
+    const nSort = next.sort ?? sort;
+    let nDir: SortDir = next.dir ?? dir;
+    if (next.sort !== undefined && next.sort !== sort) {
+      const def = GUIDE_SORTS.find((s) => s.id === next.sort);
+      nDir = next.sort === 'default' ? 'asc' : (def?.defaultDir ?? 'asc');
+    }
+    const nQuery = next.query ?? query;
+    const regionKey: GuideRegionKey | null =
+      nRegion === 'chinese' || nRegion === 'japan' || nRegion === 'europe' ? nRegion : null;
+    replaceRoute({
+      name: 'guide',
+      region: regionKey,
+      sort: nSort === 'default' ? null : nSort,
+      dir: nSort === 'default' ? null : nDir,
+      q: nQuery ? nQuery : null,
+    });
+  };
 
   const regionCounts = useMemo(() => {
     const counts: Record<string, number> = { all: GUIDE_CITIES.length };
@@ -86,14 +113,13 @@ export default function GuideHome({ onOpenCity }: Props) {
     const def = GUIDE_SORTS.find((s) => s.id === id);
     if (!def) return;
     if (!def.toggle) {
-      setSort('default');
+      applyFilters({ sort: 'default' });
       return;
     }
     if (sort === id) {
-      setDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+      applyFilters({ dir: dir === 'asc' ? 'desc' : 'asc' });
     } else {
-      setSort(id);
-      setDir(def.defaultDir);
+      applyFilters({ sort: id });
     }
   };
 
@@ -143,7 +169,7 @@ export default function GuideHome({ onOpenCity }: Props) {
                 role="tab"
                 aria-selected={on}
                 className={`grt-btn${on ? ' on' : ''}`}
-                onClick={() => setRegion(r.id)}
+                onClick={() => applyFilters({ region: r.id })}
               >
                 {r.label}
                 <span className="grt-count">{regionCounts[r.id] ?? 0}</span>
@@ -158,7 +184,7 @@ export default function GuideHome({ onOpenCity }: Props) {
           <input
             type="search"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => applyFilters({ query: e.target.value })}
             placeholder="도시·명소·음식 이름으로 검색 (예: 오사카, 온천)"
             aria-label="여행지 검색"
           />
@@ -167,7 +193,7 @@ export default function GuideHome({ onOpenCity }: Props) {
               type="button"
               className="gs-clear"
               aria-label="검색어 지우기"
-              onClick={() => setQuery('')}
+              onClick={() => applyFilters({ query: '' })}
             >
               ✕
             </button>
@@ -218,7 +244,7 @@ export default function GuideHome({ onOpenCity }: Props) {
               <p>다른 지역을 골라 보세요.</p>
             </>
           )}
-          <button type="button" className="btn btn-soft" onClick={() => { setQuery(''); setRegion('all'); }}>
+          <button type="button" className="btn btn-soft" onClick={() => applyFilters({ query: '', region: 'all' })}>
             전체 도시 보기
           </button>
         </div>
