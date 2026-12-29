@@ -1,0 +1,39 @@
+# dependencies & build output
+node_modules
+dist
+dist-ssr
+*.local
+
+# local environment (Firebase web config)
+.env
+.env.*.local
+
+# real project binding stays local; share .firebaserc.example
+.firebaserc
+
+# firebase-tools
+.firebase/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+
+# editor / OS
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+.idea
+
+# logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+*.log
+
+# portfolio: copyrighted guide photos stay local (served separately, see VITE_GUIDE_IMG_BASE)
+public/guide-img/
+
+# portfolio: local build/test artifacts and internal e2e script
+test-shots/
+*.zip
+scripts/e2e_guide_v3.py
+

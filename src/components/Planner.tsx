@@ -1,0 +1,597 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { BUDGET_COLORS, CATEGORY_KEYS, CATS, type DayKey, type ViewKey } from '../constants';
+import type { PlannerApi } from '../data/plannerApi';
+import { matchGuideCities, shortCityName } from '../data/travelGuide';
+import type { BudgetItem, ChecklistItem, MemberInfo, Place, TripBundle } from '../types';
+import { buildDaysMeta, dateRangeText, nightsText } from '../utils/date';
+import { gmapDir, gmapSearch } from '../utils/geo';
+import Avatar from './Avatar';
+import BudgetItemDialog from './BudgetItemDialog';
+import BudgetView from './BudgetView';
+import ChecklistItemDialog from './ChecklistItemDialog';
+import ChecklistView from './ChecklistView';
+import ConfirmDialog from './ConfirmDialog';
+import InviteDialog from './InviteDialog';
+import ItineraryView from './ItineraryView';
+import MapView, { type ActivePlace } from './MapView';
+import PlaceDialog from './PlaceDialog';
+import TripDialog from './TripDialog';
+import TripListView from './TripListView';
+
+interface PlannerProps {
+  api: PlannerApi;
+  headerRight?: ReactNode;
+  listBack?: { label: string; onClick: () => void };
+  /** 여행 목록 헤더의 화면 전환 탭 (내 여행 ↔ 🌍 여행 가이드) */
+  topNav?: ReactNode;
+  /** 🌍 여행 가이드로 이동 — cityId를 주면 그 도시 상세를 바로 연다 */
+  onOpenGuide: (cityId?: string | null) => void;
+}
+
+/** 여행 목록(선택된 여행 없음) ↔ 여행 상세 화면 전환 */
+export default function Planner({ api, headerRight, listBack, topNav, onOpenGuide }: PlannerProps) {
+  if (!api.selectedTripId) {
+    return (
+      <TripListView
+        api={api}
+        headerRight={headerRight}
+        listBack={listBack}
+        topNav={topNav}
+        onOpenGuide={onOpenGuide}
+      />
+    );
+  }
+  return (
+    <TripDetail
+      key={api.selectedTripId}
+      api={api}
+      headerRight={headerRight}
+      topNav={topNav}
+      onOpenGuide={onOpenGuide}
+    />
+  );
+}
+
+function TripDetail({
+  api,
+  headerRight,
+  topNav,
+  onOpenGuide,
+}: {
+  api: PlannerApi;
+  headerRight?: ReactNode;
+  topNav?: ReactNode;
+  onOpenGuide: (cityId?: string | null) => void;
+}) {
+  const topbar = (
+    <header className="appbar planner-topbar">
+      <div className="appbar-left">
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => api.openTrip(null)}>
+          ← 여행 목록
+        </button>
+        {topNav && <span className="detail-topnav">{topNav}</span>}
+      </div>
+      <div className="appbar-right">{headerRight}</div>
+    </header>
+  );
+
+  if (!api.bundle) {
+    if (api.bundleError) {
+      return (
+        <div className="page">
+          {topbar}
+          <main className="trips-main">
+            <div className="error-box" role="alert">
+              <strong>여행을 열 수 없어요.</strong>
+              <p>{api.bundleError}</p>
+              <button type="button" className="btn btn-primary" onClick={() => api.openTrip(null)}>
+                ← 여행 목록으로
+              </button>
+            </div>
+          </main>
+        </div>
+      );
+    }
+    return (
+      <div className="page">
+        {topbar}
+        <main className="trips-main">
+          <div className="loading-box">
+            <span className="spinner" aria-hidden="true" /> 여행을 불러오는 중…
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  return (
+    <TripWorkspace
+      api={api}
+      bundle={api.bundle}
+      headerRight={headerRight}
+      topNav={topNav}
+      onOpenGuide={onOpenGuide}
+    />
+  );
+}
+
+type DialogState =
+  | { kind: 'none' }
+  | { kind: 'trip-edit' }
+  | { kind: 'place'; mode: 'create'; day: number }
+  | { kind: 'place'; mode: 'edit'; place: Place }
+  | { kind: 'invite' }
+  | { kind: 'budget'; mode: 'create' }
+  | { kind: 'budget'; mode: 'edit'; item: BudgetItem }
+  | { kind: 'checklist'; mode: 'create' }
+  | { kind: 'checklist'; mode: 'edit'; item: ChecklistItem }
+  | { kind: 'confirm-delete-place'; place: Place }
+  | { kind: 'confirm-delete-budget'; item: BudgetItem }
+  | { kind: 'confirm-delete-checklist'; item: ChecklistItem };
+
+const VIEW_TABS: Array<{ key: ViewKey; label: string }> = [
+  { key: 'itinerary', label: '일정' },
+  { key: 'budget', label: '예산' },
+  { key: 'checklist', label: '체크리스트' },
+];
+
+function TripWorkspace({
+  api,
+  bundle,
+  headerRight,
+  topNav,
+  onOpenGuide,
+}: {
+  api: PlannerApi;
+  bundle: TripBundle;
+  headerRight?: ReactNode;
+  topNav?: ReactNode;
+  onOpenGuide: (cityId?: string | null) => void;
+}) {
+  const { trip, places, budgetItems, checklist } = bundle;
+  const guideMatches = useMemo(
+    () => matchGuideCities(`${trip.dest} ${trip.title}`).slice(0, 2),
+    [trip.dest, trip.title],
+  );
+
+  const [view, setView] = useState<ViewKey>('itinerary');
+  const [day, setDay] = useState<DayKey>('all');
+  const [active, setActive] = useState<ActivePlace | null>(null);
+  const [fitSignal, setFitSignal] = useState(0);
+  const [dialog, setDialog] = useState<DialogState>({ kind: 'none' });
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const contentRef = useRef<HTMLElement | null>(null);
+  const tabsWrapRef = useRef<HTMLDivElement | null>(null);
+  const mapPaneRef = useRef<HTMLElement | null>(null);
+
+  const daysMeta = useMemo(
+    () => buildDaysMeta(trip.startDate, trip.endDate),
+    [trip.startDate, trip.endDate],
+  );
+  const numDays = daysMeta.length;
+
+  const extraPlaces = useMemo(() => places.filter((p) => p.day > numDays), [places, numDays]);
+  const hasExtra = extraPlaces.length > 0;
+
+  const activeDay: DayKey = useMemo(() => {
+    if (day === 'all') return 'all';
+    if (day === 'extra') return hasExtra ? 'extra' : 'all';
+    return day >= 1 && day <= numDays ? day : 'all';
+  }, [day, numDays, hasExtra]);
+
+  const mapItems = useMemo(() => {
+    if (activeDay === 'all') return places;
+    if (activeDay === 'extra') return extraPlaces;
+    return places.filter((p) => p.day === activeDay);
+  }, [places, activeDay, extraPlaces]);
+
+  const cta = useMemo(() => {
+    if (mapItems.length === 0) return null;
+    const href =
+      mapItems.length === 1 ? gmapSearch(mapItems[0]) : gmapDir(mapItems);
+    const label =
+      activeDay === 'all'
+        ? mapItems.length === 1
+          ? '구글 지도로 열기'
+          : '구글 지도로 전체 경로 열기'
+        : activeDay === 'extra'
+          ? '구글 지도로 기간 외 경로 열기'
+          : mapItems.length === 1
+            ? `구글 지도에서 DAY ${activeDay} 장소 열기`
+            : `구글 지도로 DAY ${activeDay} 경로 열기`;
+    return { href, label };
+  }, [mapItems, activeDay]);
+
+  const members = useMemo(() => {
+    const list: Array<{ uid: string; info: MemberInfo }> = [];
+    for (const uid of trip.memberUids) {
+      const info = trip.members[uid];
+      if (info) list.push({ uid, info });
+    }
+    return list;
+  }, [trip.memberUids, trip.members]);
+
+  // 선택된 장소가 삭제되면 하이라이트 해제
+  useEffect(() => {
+    if (active && !places.some((p) => p.id === active.id)) setActive(null);
+  }, [places, active]);
+
+  const scrollContentTop = useCallback(() => {
+    contentRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+    if (window.innerWidth < 900) window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
+  const selectDay = (key: DayKey) => {
+    setDay(key);
+    setActive(null);
+    setFitSignal((s) => s + 1);
+    scrollContentTop();
+  };
+
+  const selectView = (key: ViewKey) => {
+    setView(key);
+    scrollContentTop();
+  };
+
+  const handleCardClick = (p: Place) => {
+    setActive({ id: p.id, source: 'card' });
+    // 모바일: 지도가 화면 밖이면 탭 바로 아래로 지도를 끌어와 팝업을 보여 준다.
+    if (window.innerWidth < 900) {
+      const pane = mapPaneRef.current;
+      if (pane) {
+        const r = pane.getBoundingClientRect();
+        if (r.top < 0 || r.bottom > window.innerHeight * 0.85) {
+          const tabsH = tabsWrapRef.current?.offsetHeight ?? 0;
+          const top = r.top + window.scrollY - tabsH;
+          window.scrollTo({ top: Math.max(top, 0), behavior: 'smooth' });
+        }
+      }
+    }
+  };
+
+  const handleMarkerSelect = (id: string) => {
+    if (view !== 'itinerary') setView('itinerary');
+    setActive({ id, source: 'marker' });
+  };
+
+  const handlePopupClosed = (id: string) => {
+    setActive((prev) => (prev && prev.id === id ? null : prev));
+  };
+
+  const dayTabs: Array<{ key: DayKey; main: string; sub: string; aria: string }> = daysMeta.map(
+    (d) => ({
+      key: d.day as DayKey,
+      main: `DAY ${d.day}`,
+      sub: d.short,
+      aria: `DAY ${d.day} (${d.short}) ${trip.dayTitles[String(d.day)] ?? ''}`.trim(),
+    }),
+  );
+  if (hasExtra) {
+    dayTabs.push({
+      key: 'extra',
+      main: '기간 외',
+      sub: `${extraPlaces.length}곳`,
+      aria: '여행 기간 외 장소',
+    });
+  }
+  dayTabs.push({ key: 'all', main: '전체', sub: `${numDays}일`, aria: '전체 일정' });
+
+  const confirmDeletePlace = async (p: Place) => {
+    setConfirmBusy(true);
+    await api.deletePlace(p.id);
+    setConfirmBusy(false);
+    setActive((prev) => (prev && prev.id === p.id ? null : prev));
+    setDialog({ kind: 'none' });
+  };
+  const confirmDeleteBudget = async (item: BudgetItem) => {
+    setConfirmBusy(true);
+    await api.deleteBudgetItem(item.id);
+    setConfirmBusy(false);
+    setDialog({ kind: 'none' });
+  };
+  const confirmDeleteChecklist = async (item: ChecklistItem) => {
+    setConfirmBusy(true);
+    await api.deleteChecklistItem(item.id);
+    setConfirmBusy(false);
+    setDialog({ kind: 'none' });
+  };
+
+  return (
+    <div className="planner">
+      <section className="panel" aria-label="일정 패널">
+        <header className="appbar planner-topbar">
+          <div className="appbar-left">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => api.openTrip(null)}
+            >
+              ← 여행 목록
+            </button>
+            {topNav && <span className="detail-topnav">{topNav}</span>}
+          </div>
+          <div className="appbar-right">{headerRight}</div>
+        </header>
+
+        <header className="hero">
+          <div className="hero-titles">
+            <p className="kicker">
+              {dateRangeText(trip.startDate, trip.endDate)} · {nightsText(trip.startDate, trip.endDate)}
+            </p>
+            <h1>{trip.title}</h1>
+            <p className="sub">
+              {trip.origin || '출발지 미정'}
+              {trip.dest ? ` → ${trip.dest}` : ''} · {members.length}명 함께
+            </p>
+          </div>
+          <div className="hero-row">
+            <div className="member-stack">
+              {members.slice(0, 5).map((m) => (
+                <Avatar
+                  key={m.uid}
+                  name={m.info.name}
+                  photoURL={m.info.photoURL}
+                  size={24}
+                  title={`${m.info.name}${m.uid === trip.ownerUid ? ' (방장)' : ''}`}
+                />
+              ))}
+              {members.length > 5 && <span className="avatar-more">+{members.length - 5}</span>}
+            </div>
+            <div className="hero-actions">
+              <button
+                type="button"
+                className="btn btn-sm btn-soft"
+                onClick={() => setDialog({ kind: 'invite' })}
+              >
+                🔗 초대
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-soft"
+                onClick={() => setDialog({ kind: 'trip-edit' })}
+              >
+                ✏️ 여행 정보
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-guide"
+                onClick={() => onOpenGuide(null)}
+              >
+                🌍 여행 가이드
+              </button>
+              {guideMatches.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  className="btn btn-sm btn-guide city-guide-btn"
+                  onClick={() => onOpenGuide(c.id)}
+                >
+                  🌍 {shortCityName(c)} 가이드 보기
+                </button>
+              ))}
+            </div>
+          </div>
+        </header>
+
+        <div className="tabs-wrap" ref={tabsWrapRef}>
+          <nav className="day-tabs" role="tablist" aria-label="일차 선택">
+            {dayTabs.map((t) => {
+              const on = activeDay === t.key;
+              return (
+                <button
+                  key={String(t.key)}
+                  type="button"
+                  role="tab"
+                  aria-selected={on}
+                  aria-label={t.aria}
+                  className={`day-tab${on ? ' on' : ''}`}
+                  onClick={() => selectDay(t.key)}
+                >
+                  <span className="dt-main">{t.main}</span>
+                  <span className="dt-sub">{t.sub}</span>
+                </button>
+              );
+            })}
+          </nav>
+          <div className="view-tabs" role="tablist" aria-label="보기 전환">
+            {VIEW_TABS.map((v) => (
+              <button
+                key={v.key}
+                type="button"
+                role="tab"
+                aria-selected={view === v.key}
+                className={view === v.key ? 'on' : ''}
+                onClick={() => selectView(v.key)}
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <main className="content" ref={contentRef} id="content">
+          {view === 'itinerary' && (
+            <ItineraryView
+              places={places}
+              daysMeta={daysMeta}
+              dayTitles={trip.dayTitles}
+              activeDay={activeDay}
+              active={active}
+              onCardClick={handleCardClick}
+              onAddPlace={(d) => setDialog({ kind: 'place', mode: 'create', day: d })}
+              onEditPlace={(p) => setDialog({ kind: 'place', mode: 'edit', place: p })}
+              onDeletePlace={(p) => setDialog({ kind: 'confirm-delete-place', place: p })}
+              onMovePlace={(p, dir) => void api.movePlace(p.id, dir)}
+            />
+          )}
+          {view === 'budget' && (
+            <BudgetView
+              trip={trip}
+              items={budgetItems}
+              onAdd={() => setDialog({ kind: 'budget', mode: 'create' })}
+              onEdit={(item) => setDialog({ kind: 'budget', mode: 'edit', item })}
+              onDelete={(item) => setDialog({ kind: 'confirm-delete-budget', item })}
+              onNotesChange={(notes) => void api.updateBudgetNotes(notes)}
+              onEditBudget={() => setDialog({ kind: 'trip-edit' })}
+            />
+          )}
+          {view === 'checklist' && (
+            <ChecklistView
+              items={checklist}
+              mode={api.mode}
+              onToggle={(id, done) => void api.toggleChecklistItem(id, done)}
+              onAdd={() => setDialog({ kind: 'checklist', mode: 'create' })}
+              onEdit={(item) => setDialog({ kind: 'checklist', mode: 'edit', item })}
+              onDelete={(item) => setDialog({ kind: 'confirm-delete-checklist', item })}
+              onResetAll={() => {
+                checklist
+                  .filter((c) => c.done)
+                  .forEach((c) => void api.toggleChecklistItem(c.id, false));
+              }}
+            />
+          )}
+        </main>
+      </section>
+
+      <section className="map-pane" aria-label="여행 지도" ref={mapPaneRef}>
+        <MapView
+          places={places}
+          daysMeta={daysMeta}
+          day={activeDay}
+          active={active}
+          onMarkerSelect={handleMarkerSelect}
+          onPopupClosed={handlePopupClosed}
+          fitSignal={fitSignal}
+        />
+        <div className="legend" aria-hidden="true">
+          {CATEGORY_KEYS.map((k) => (
+            <span key={k} className="lg">
+              <i style={{ background: CATS[k].color }} />
+              {CATS[k].name}
+            </span>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="fit-btn"
+          title="현재 일정에 맞추기"
+          aria-label="현재 일정에 맞추기"
+          onClick={() => setFitSignal((s) => s + 1)}
+        >
+          ⤢
+        </button>
+        {cta && (
+          <div className="cta-bar">
+            <a className="gmap-cta" href={cta.href} target="_blank" rel="noopener noreferrer">
+              <span aria-hidden="true">🧭</span>
+              <span>{cta.label}</span>
+              <span className="arrow" aria-hidden="true">
+                ↗
+              </span>
+            </a>
+          </div>
+        )}
+      </section>
+
+      {/* ── 다이얼로그 ─────────────────────────────────── */}
+      {dialog.kind === 'trip-edit' && (
+        <TripDialog
+          mode="edit"
+          initial={trip}
+          onClose={() => setDialog({ kind: 'none' })}
+          onSave={(input) => api.updateTrip(trip.id, input)}
+        />
+      )}
+      {dialog.kind === 'invite' && (
+        <InviteDialog
+          trip={trip}
+          myUid={api.user.uid}
+          mode={api.mode}
+          onRotate={api.rotateInviteCode}
+          onClose={() => setDialog({ kind: 'none' })}
+        />
+      )}
+      {dialog.kind === 'place' && dialog.mode === 'create' && (
+        <PlaceDialog
+          mode="create"
+          daysMeta={daysMeta}
+          defaultDay={typeof activeDay === 'number' ? activeDay : 1}
+          onClose={() => setDialog({ kind: 'none' })}
+          onSave={(input) => api.addPlace(input)}
+        />
+      )}
+      {dialog.kind === 'place' && dialog.mode === 'edit' && (
+        <PlaceDialog
+          mode="edit"
+          initial={dialog.place}
+          daysMeta={daysMeta}
+          defaultDay={dialog.place.day}
+          onClose={() => setDialog({ kind: 'none' })}
+          onSave={(input) => api.updatePlace(dialog.place.id, input)}
+        />
+      )}
+      {dialog.kind === 'budget' && dialog.mode === 'create' && (
+        <BudgetItemDialog
+          mode="create"
+          defaultColor={BUDGET_COLORS[budgetItems.length % BUDGET_COLORS.length]}
+          onClose={() => setDialog({ kind: 'none' })}
+          onSave={(input) => api.addBudgetItem(input)}
+        />
+      )}
+      {dialog.kind === 'budget' && dialog.mode === 'edit' && (
+        <BudgetItemDialog
+          mode="edit"
+          initial={dialog.item}
+          defaultColor={dialog.item.color}
+          onClose={() => setDialog({ kind: 'none' })}
+          onSave={(input) => api.updateBudgetItem(dialog.item.id, input)}
+        />
+      )}
+      {dialog.kind === 'checklist' && dialog.mode === 'create' && (
+        <ChecklistItemDialog
+          mode="create"
+          onClose={() => setDialog({ kind: 'none' })}
+          onSave={(input) => api.addChecklistItem(input)}
+        />
+      )}
+      {dialog.kind === 'checklist' && dialog.mode === 'edit' && (
+        <ChecklistItemDialog
+          mode="edit"
+          initial={dialog.item}
+          onClose={() => setDialog({ kind: 'none' })}
+          onSave={(input) => api.updateChecklistItem(dialog.item.id, input)}
+        />
+      )}
+      {dialog.kind === 'confirm-delete-place' && (
+        <ConfirmDialog
+          title="장소를 삭제할까요?"
+          message={`「${dialog.place.title}」을(를) 이 일정에서 삭제해요. 되돌릴 수 없어요.`}
+          confirmLabel="장소 삭제"
+          busy={confirmBusy}
+          onConfirm={() => void confirmDeletePlace(dialog.place)}
+          onCancel={() => setDialog({ kind: 'none' })}
+        />
+      )}
+      {dialog.kind === 'confirm-delete-budget' && (
+        <ConfirmDialog
+          title="예산 항목을 삭제할까요?"
+          message={`「${dialog.item.name}」(${dialog.item.amount.toLocaleString('ko-KR')}원) 항목을 삭제해요.`}
+          confirmLabel="항목 삭제"
+          busy={confirmBusy}
+          onConfirm={() => void confirmDeleteBudget(dialog.item)}
+          onCancel={() => setDialog({ kind: 'none' })}
+        />
+      )}
+      {dialog.kind === 'confirm-delete-checklist' && (
+        <ConfirmDialog
+          title="체크리스트 항목을 삭제할까요?"
+          message={`「${dialog.item.label}」 항목을 삭제해요.`}
+          confirmLabel="항목 삭제"
+          busy={confirmBusy}
+          onConfirm={() => void confirmDeleteChecklist(dialog.item)}
+          onCancel={() => setDialog({ kind: 'none' })}
+        />
+      )}
+    </div>
+  );
+}

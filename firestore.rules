@@ -1,0 +1,126 @@
+rules_version = '2';
+
+// ─────────────────────────────────────────────────────────────
+// 나만의 트리플 — Firestore 보안 규칙
+//
+//  · trips/{tripId}                : memberUids 에 포함된 멤버만 읽기/쓰기
+//                                    (목록 조회는 memberUids array-contains 쿼리만 허용)
+//  · trips/{tripId}/places|budgetItems|checklist : 부모 여행의 멤버만 읽기/쓰기
+//  · inviteCodes/{code}            : 로그인한 사용자가 코드를 알고 있을 때만 get 1건 허용
+//                                    (list 금지 → 코드 무작위 대입/전체 열람 불가)
+//  · 합류(update)                  : 자기 자신만 members/memberUids 에 추가할 수 있고,
+//                                    viaCode 가 여행의 현재 inviteCode 와 같으며
+//                                    inviteCodes/{code} 가 이 여행을 가리킬 때만 허용
+// ─────────────────────────────────────────────────────────────
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── helpers ──────────────────────────────────────────────
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isMemberOfData(data) {
+      return signedIn() && request.auth.uid in data.memberUids;
+    }
+
+    // 부모 여행 문서를 읽어 멤버인지 확인 (하위 컬렉션용)
+    function tripMember(tripId) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/trips/$(tripId))
+        && request.auth.uid in get(/databases/$(database)/documents/trips/$(tripId)).data.memberUids;
+    }
+
+    function validInvite(tripId, code) {
+      return code is string
+        && code.size() >= 6
+        && code.size() <= 32
+        && exists(/databases/$(database)/documents/inviteCodes/$(code))
+        && get(/databases/$(database)/documents/inviteCodes/$(code)).data.tripId == tripId;
+    }
+
+    // ── trips ────────────────────────────────────────────────
+    match /trips/{tripId} {
+
+      // 내가 멤버인 여행만 읽기 (문서 단건 get / array-contains 목록 쿼리)
+      allow read: if isMemberOfData(resource.data);
+
+      // 방장(만든 사람)이 자기 자신만 멤버로 여행 생성
+      allow create: if signedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.memberUids == [request.auth.uid]
+        && request.resource.data.members.size() == 1
+        && request.auth.uid in request.resource.data.members
+        && request.resource.data.inviteCode is string
+        && request.resource.data.inviteCode.size() >= 6
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 120;
+
+      allow update: if signedIn() && (
+        // 1) 기존 멤버의 편집: 소유자·멤버 목록·생성시각 불변
+        //    (초대 코드 변경은 방장만 가능)
+        (isMemberOfData(resource.data)
+          && request.resource.data.ownerUid == resource.data.ownerUid
+          && request.resource.data.memberUids == resource.data.memberUids
+          && request.resource.data.members == resource.data.members
+          && request.resource.data.createdAt == resource.data.createdAt
+          && (request.resource.data.inviteCode == resource.data.inviteCode
+              || resource.data.ownerUid == request.auth.uid))
+        ||
+
+        // 2) 초대 링크로 합류: 자기 자신 1명만 추가 + 유효한 초대 코드 증명
+        (!(request.auth.uid in resource.data.memberUids)
+          && request.resource.data.ownerUid == resource.data.ownerUid
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.inviteCode == resource.data.inviteCode
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['members', 'memberUids', 'updatedAt'])
+          && request.resource.data.memberUids.size() == resource.data.memberUids.size() + 1
+          && request.resource.data.memberUids.hasAll(resource.data.memberUids)
+          && request.auth.uid in request.resource.data.memberUids
+          && request.resource.data.members.size() == resource.data.members.size() + 1
+          && request.auth.uid in request.resource.data.members
+          && request.resource.data.members.diff(resource.data.members)
+               .affectedKeys().hasOnly([request.auth.uid])
+          && request.resource.data.members[request.auth.uid].viaCode == resource.data.inviteCode
+          && validInvite(tripId, resource.data.inviteCode))
+      );
+
+      // 여행 삭제는 방장만
+      allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
+
+      // ── 여행 하위 컬렉션: 멤버만 읽기/쓰기 ────────────────
+      match /places/{placeId} {
+        allow read, write: if tripMember(tripId);
+      }
+      match /budgetItems/{itemId} {
+        allow read, write: if tripMember(tripId);
+      }
+      match /checklist/{itemId} {
+        allow read, write: if tripMember(tripId);
+      }
+    }
+
+    // ── inviteCodes: 코드 → 여행 ID 매핑 ─────────────────────
+    match /inviteCodes/{code} {
+      // 로그인한 사용자는 코드를 정확히 알고 있을 때만 단건 조회 가능
+      allow get: if signedIn();
+      // 전체 목록/추측 조회 금지
+      allow list: if false;
+      // 방장만 자기가 만든 초대 코드를 등록/삭제 가능
+      allow create: if signedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.tripId is string
+        && request.resource.data.tripId.size() > 0;
+      allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
+      allow update: if false;
+    }
+
+    // ── 그 외 모든 경로는 차단 ──────────────────────────────
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
