@@ -7,7 +7,7 @@ import PlaceCard from './PlaceCard';
 import type { ActivePlace } from './MapView';
 
 interface Props {
-  places: Place[]; // 전체 장소 (day, order 순)
+  places: Place[]; // 전체 장소 (day, order 순) — day 0(위시)은 제외되고 들어온다
   daysMeta: DayMeta[];
   dayTitles: Record<string, string>;
   activeDay: DayKey;
@@ -17,6 +17,8 @@ interface Props {
   onEditPlace: (place: Place) => void;
   onDeletePlace: (place: Place) => void;
   onMovePlace: (place: Place, dir: -1 | 1) => void;
+  /** ♥ 위시로 빼기 (day: 0) */
+  onMoveToWish: (place: Place) => void;
 }
 
 interface Section {
@@ -38,26 +40,32 @@ export default function ItineraryView({
   onEditPlace,
   onDeletePlace,
   onMovePlace,
+  onMoveToWish,
 }: Props) {
   const numDays = daysMeta.length;
+  // day === 0 은 위시리스트 전용 — 일정·번호·거리 계산에 절대 섞지 않는다.
+  const schedulePlaces = useMemo(() => places.filter((p) => p.day >= 1), [places]);
 
   const byDay = useMemo(() => {
     const map = new Map<number, Place[]>();
-    for (const p of places) {
+    for (const p of schedulePlaces) {
       const arr = map.get(p.day) ?? [];
       arr.push(p);
       map.set(p.day, arr);
     }
     return map;
-  }, [places]);
+  }, [schedulePlaces]);
 
-  const extraPlaces = useMemo(() => places.filter((p) => p.day > numDays), [places, numDays]);
+  const extraPlaces = useMemo(
+    () => schedulePlaces.filter((p) => p.day > numDays),
+    [schedulePlaces, numDays],
+  );
 
   const globalNum = useMemo(() => {
     const map = new Map<string, number>();
-    places.forEach((p, i) => map.set(p.id, i + 1));
+    schedulePlaces.forEach((p, i) => map.set(p.id, i + 1));
     return map;
-  }, [places]);
+  }, [schedulePlaces]);
 
   const sections: Section[] = useMemo(() => {
     const list: Section[] = [];
@@ -154,6 +162,7 @@ export default function ItineraryView({
                     onEdit={onEditPlace}
                     onDelete={onDeletePlace}
                     onMove={onMovePlace}
+                    onMoveToWish={onMoveToWish}
                   />
                 </Fragment>
               ))}

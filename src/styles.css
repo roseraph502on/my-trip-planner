@@ -1526,13 +1526,18 @@ a {
   left: 10px;
   top: 76px;
   z-index: 900;
-  width: 32px;
+  width: auto;
   height: 32px;
+  padding: 0 10px;
+  gap: 4px;
   border-radius: 8px;
   border: 1px solid rgba(15, 23, 42, 0.15);
   background: #fff;
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.18);
-  font-size: 16px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
   line-height: 1;
   color: #0f172a;
   cursor: pointer;
@@ -3465,5 +3470,686 @@ a {
 @media (max-width: 900px) {
   .detail-topnav {
     display: none;
+  }
+}
+
+/* =========================================================
+   ♥ 위시리스트 · 여행 상세 상단 개편 (v4)
+   ========================================================= */
+
+/* 여행 상세 상단바(데스크톱 470px 패널): 좌측 ‘← 여행 목록 + 화면 전환 탭’과
+   우측 ‘♡ 위시리스트 + 계정’이 한 줄에 안 들어가면 계정 줄이 오른쪽 정렬로 줄바꿈된다. */
+@media (min-width: 900px) {
+  .planner-topbar {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .planner-topbar .appbar-right {
+    margin-left: auto;
+  }
+}
+
+/* ---- 상단 헤더 우측 ‘♡ 위시리스트’ 버튼 ---- */
+.wish-header-btn {
+  gap: 5px;
+  padding: 6px 10px;
+  border: 1px solid #fbcfe8;
+  background: #fff5f8;
+  color: #be185d;
+  font-weight: 800;
+}
+.wish-header-btn:hover:not(:disabled) {
+  background: #ffe4ef;
+  border-color: #f9a8d4;
+}
+.wish-header-btn .wh-heart {
+  font-size: 13px;
+  line-height: 1;
+  color: #ec4899;
+}
+.wish-header-btn .wish-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ec4899;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- 여행 상세 hero (제목 우측 아이콘 버튼 · 멤버 아바타 · 가이드 줄) ---- */
+.hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.hero-titles {
+  min-width: 0;
+}
+.hero-titles h1 {
+  word-break: keep-all;
+}
+.hero-icon-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+.hero-icon-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: #f1f5f9;
+  font-size: 13px;
+}
+.hero-icon-btn:hover {
+  background: #e2e8f0;
+}
+.hero-members {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+.hero-member-count {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.hero-guide-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+/* ---- 보기 탭 개수 배지 ---- */
+.view-tabs button .vt-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  margin-left: 4px;
+  border-radius: 999px;
+  background: #fce7f3;
+  color: #be185d;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  vertical-align: 1px;
+}
+.view-tabs button.on .vt-count {
+  background: #fbcfe8;
+  color: #9d174d;
+}
+
+/* ---- 일정 카드: ♥ 위시로 빼기 ---- */
+.wish-out-btn {
+  cursor: pointer;
+  background: #fdf2f8;
+  color: #be185d;
+  border-color: #fbcfe8;
+  font-family: inherit;
+}
+.wish-out-btn:hover {
+  background: #fce7f3;
+}
+
+/* ---- 지도: 위시 ♥ 핀 ---- */
+.pin.wish-pin {
+  background: linear-gradient(135deg, #fb7185, #ec4899);
+  font-size: 15px;
+  line-height: 1;
+  color: #fff;
+}
+.pop-num.wish {
+  font-size: 14px;
+}
+
+/* ---- 여행 상세 ‘위시’ 탭 ---- */
+.wish-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.wish-tab-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.wish-tab-copy {
+  min-width: 0;
+  flex: 1 1 200px;
+}
+.wish-tab-title {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+.wish-tab-title span {
+  color: #ec4899;
+}
+.wish-tab-sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.55;
+  color: var(--ink-2);
+  word-break: keep-all;
+}
+.wish-add-place {
+  flex: 0 0 auto;
+}
+.wish-empty {
+  background: #fff;
+  border: 1px dashed #f9a8d4;
+  border-radius: 16px;
+  padding: 26px 16px;
+  text-align: center;
+}
+.wish-empty-emoji {
+  width: 46px;
+  height: 46px;
+  margin: 0 auto 10px;
+  border-radius: 999px;
+  background: #fdf2f8;
+  color: #ec4899;
+  font-size: 22px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.wish-empty h3 {
+  margin: 0 0 6px;
+  font-size: 14.5px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.wish-empty p {
+  margin: 0 auto 12px;
+  max-width: 420px;
+  font-size: 12.3px;
+  line-height: 1.65;
+  font-weight: 600;
+  color: var(--ink-2);
+  word-break: keep-all;
+}
+.wish-trip-list,
+.wish-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.wish-card {
+  position: relative;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 12px 14px 11px;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.wish-card:hover {
+  border-color: #f9a8d4;
+  box-shadow: var(--shadow);
+}
+.wish-card:focus-visible {
+  outline: 2px solid #ec4899;
+  outline-offset: 2px;
+}
+.wish-card.active {
+  border-color: #ec4899;
+  background: #fff7fb;
+  box-shadow: 0 0 0 3px rgba(236, 72, 153, 0.16), var(--shadow);
+}
+.wish-card-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin-bottom: 5px;
+}
+.wish-heart-badge {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #fce7f3;
+  color: #ec4899;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+.wish-card-head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  line-height: 1.35;
+  flex: 1 1 auto;
+  min-width: 0;
+  word-break: keep-all;
+}
+.wish-card-head .chip {
+  margin-left: 0;
+  flex: 0 0 auto;
+}
+.wish-card .addr {
+  margin: 0 0 4px;
+  font-size: 11.3px;
+  color: var(--ink-3);
+  font-weight: 600;
+  line-height: 1.45;
+}
+.wish-card .memo {
+  margin: 0;
+  font-size: 12.6px;
+  line-height: 1.6;
+  color: var(--ink-2);
+  white-space: pre-line;
+  word-break: keep-all;
+}
+.wish-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.wish-card-foot .links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wish-day-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed #f3d3e3;
+}
+.wish-day-label {
+  font-size: 10.8px;
+  font-weight: 800;
+  color: #be185d;
+  white-space: nowrap;
+}
+.wish-day-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  flex: 1 1 auto;
+}
+.wish-day-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 9px;
+  border-radius: 9px;
+  border: 1px solid #fbcfe8;
+  background: #fff5f8;
+  color: #be185d;
+  font-family: inherit;
+  cursor: pointer;
+  line-height: 1.2;
+  transition: background 0.12s, border-color 0.12s, transform 0.1s;
+  -webkit-tap-highlight-color: transparent;
+}
+.wish-day-btn b {
+  font-size: 11.5px;
+  font-weight: 800;
+}
+.wish-day-btn small {
+  font-size: 10px;
+  font-weight: 700;
+  color: #db2777;
+  opacity: 0.8;
+}
+.wish-day-btn:hover {
+  background: #ffe4ef;
+  border-color: #f9a8d4;
+}
+.wish-day-btn:active {
+  transform: scale(0.97);
+}
+
+/* ---- 가이드 명소·먹거리 카드 ♡ 찜 버튼 ---- */
+.gwish-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 3;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid #fbcfe8;
+  background: rgba(255, 255, 255, 0.95);
+  color: #db2777;
+  font-size: 17px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.28);
+  transition: background 0.12s, border-color 0.12s, transform 0.1s;
+  -webkit-tap-highlight-color: transparent;
+}
+.gwish-btn:hover {
+  background: #fff0f6;
+  border-color: #f9a8d4;
+}
+.gwish-btn:active {
+  transform: scale(0.94);
+}
+.gwish-btn.on {
+  background: #fdf2f8;
+  border-color: #f472b6;
+}
+.gfood-card {
+  position: relative;
+}
+.gf-wish-btn {
+  top: 12px;
+  right: 12px;
+}
+.gf-head h3 {
+  padding-right: 40px;
+}
+
+/* ---- ‘내 여행에 담기’ 모달: ♥ 위시리스트(날짜 미정) 옵션 ---- */
+.at-day-wish {
+  flex: 1 1 100%;
+  flex-direction: row;
+  justify-content: center;
+  gap: 6px;
+  border-color: #fbcfe8;
+  background: #fdf2f8;
+  color: #be185d;
+  padding: 8px 10px;
+}
+.at-day-wish b {
+  font-size: 12px;
+}
+.at-day-wish small {
+  color: #db2777;
+  font-size: 10.5px;
+}
+.at-day-wish.on {
+  background: linear-gradient(135deg, #ec4899, #db2777);
+  border-color: transparent;
+  color: #fff;
+}
+.at-day-wish.on small {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+/* ---- 글로벌 ‘나의 위시리스트’ 화면 ---- */
+.wish-page {
+  position: fixed;
+  inset: 0;
+  z-index: 1500;
+  background: var(--bg);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.wish-appbar {
+  z-index: 1600;
+}
+.wish-page-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wish-page-title .wh-heart {
+  color: #ec4899;
+  font-size: 14px;
+}
+.wish-total {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #fce7f3;
+  color: #be185d;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+.wish-add-custom {
+  flex: 0 0 auto;
+}
+.wish-main {
+  width: 100%;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 18px 16px 64px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.wish-hero h1 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.wish-lead {
+  margin: 6px 0 0;
+  font-size: 12.8px;
+  line-height: 1.65;
+  font-weight: 600;
+  color: var(--ink-2);
+  word-break: keep-all;
+}
+.wish-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wish-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: #475569;
+  font-family: inherit;
+  font-size: 12.3px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+.wish-filter:hover {
+  border-color: #f9a8d4;
+}
+.wish-filter.on {
+  background: #0f172a;
+  border-color: #0f172a;
+  color: #fff;
+}
+.wish-filter-count {
+  font-size: 10.5px;
+  font-weight: 800;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+.wish-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.wish-group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.wish-group-head h2 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+}
+.wish-group-head h2 small {
+  margin-left: 5px;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink-3);
+}
+.wish-group-sub {
+  font-size: 11.3px;
+  font-weight: 700;
+  color: var(--ink-3);
+}
+.wish-item {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 13px 14px 12px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.wish-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.wish-item-head .chip {
+  margin-left: 0;
+}
+.wish-src {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+.wish-src.guide {
+  background: #fdf2f8;
+  color: #be185d;
+  border-color: #fbcfe8;
+}
+.wish-src.custom {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border-color: #bfdbfe;
+}
+.wish-item h3 {
+  margin: 2px 0 0;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  line-height: 1.35;
+  word-break: keep-all;
+}
+.wish-addr {
+  margin: 0;
+  font-size: 11.3px;
+  color: var(--ink-3);
+  font-weight: 600;
+  line-height: 1.45;
+  word-break: keep-all;
+}
+.wish-memo {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-2);
+  font-weight: 600;
+  white-space: pre-line;
+  word-break: keep-all;
+}
+.wish-item-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.wish-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wish-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-left: auto;
+}
+.wish-remove.danger {
+  color: #dc2626;
+}
+.wish-remove.danger:hover:not(:disabled) {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+@media (max-width: 560px) {
+  .wish-main {
+    padding: 14px 12px 56px;
+  }
+  .wish-hero h1 {
+    font-size: 19px;
+  }
+  .wish-page-title {
+    font-size: 13px;
+  }
+  .wish-header-btn {
+    padding: 6px 8px;
+  }
+  .wish-actions {
+    width: 100%;
+  }
+  .wish-actions .btn {
+    flex: 1 1 auto;
+  }
+  .at-day:not(.at-day-wish) {
+    min-width: 58px;
   }
 }

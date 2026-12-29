@@ -1,3 +1,4 @@
+import type { Category } from '../types';
 import raw from './travelGuideData.json';
 
 /**
@@ -299,7 +300,7 @@ export interface GuidePlaceCandidate {
 export interface GuideAddTarget {
   kind: 'place' | 'checklist';
   title: string;
-  category?: 'sight' | 'food';
+  category?: Category;
   subtitle: string;
   options: GuidePlaceCandidate[];
   /** 명소처럼 좌표가 없을 때 Nominatim 검색어 */

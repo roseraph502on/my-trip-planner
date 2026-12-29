@@ -35,7 +35,7 @@ export interface Trip {
 
 export interface Place {
   id: string;
-  day: number; // 1-based day index
+  day: number; // 0 = 위시리스트(날짜 미정), 1-based day index
   order: number;
   time: string;
   title: string;

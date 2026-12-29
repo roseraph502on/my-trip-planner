@@ -75,7 +75,8 @@ export function normalizePlace(id: string, raw: Raw): Place {
   const lng = typeof raw.lng === 'number' ? raw.lng : Number(raw.lng);
   return {
     id,
-    day: Math.max(1, Math.round(num(raw.day, 1))),
+    // 0 = 위시리스트(날짜 미정), 1 이상 = DAY 일차 (기존 문서는 day >= 1)
+    day: Math.max(0, Math.round(num(raw.day, 1))),
     order: num(raw.order),
     time: str(raw.time),
     title: str(raw.title, '장소'),

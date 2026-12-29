@@ -33,4 +33,4 @@ export const TILE_ATTRIBUTION =
 
 export const DAYS_EXTRA_KEY = 'extra';
 export type DayKey = 'all' | 'extra' | number;
-export type ViewKey = 'itinerary' | 'budget' | 'checklist';
+export type ViewKey = 'wish' | 'itinerary' | 'budget' | 'checklist';

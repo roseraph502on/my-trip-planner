@@ -2,7 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { BUDGET_COLORS, CATEGORY_KEYS, CATS, type DayKey, type ViewKey } from '../constants';
 import type { PlannerApi } from '../data/plannerApi';
 import { matchGuideCities, shortCityName } from '../data/travelGuide';
-import type { BudgetItem, ChecklistItem, MemberInfo, Place, TripBundle } from '../types';
+import type {
+  BudgetItem,
+  ChecklistItem,
+  MemberInfo,
+  Place,
+  PlaceInput,
+  TripBundle,
+} from '../types';
 import { buildDaysMeta, dateRangeText, nightsText } from '../utils/date';
 import { gmapDir, gmapSearch } from '../utils/geo';
 import Avatar from './Avatar';
@@ -15,8 +22,10 @@ import InviteDialog from './InviteDialog';
 import ItineraryView from './ItineraryView';
 import MapView, { type ActivePlace } from './MapView';
 import PlaceDialog from './PlaceDialog';
+import { useToast } from './Toast';
 import TripDialog from './TripDialog';
 import TripListView from './TripListView';
+import WishlistView from './WishlistView';
 
 interface PlannerProps {
   api: PlannerApi;
@@ -129,11 +138,28 @@ type DialogState =
   | { kind: 'confirm-delete-budget'; item: BudgetItem }
   | { kind: 'confirm-delete-checklist'; item: ChecklistItem };
 
+/** 여행 상세 탭 순서 — 위시(day: 0)가 맨 왼쪽 첫 탭, 기본 선택은 일정 */
 const VIEW_TABS: Array<{ key: ViewKey; label: string }> = [
+  { key: 'wish', label: '위시' },
   { key: 'itinerary', label: '일정' },
   { key: 'budget', label: '예산' },
   { key: 'checklist', label: '체크리스트' },
 ];
+
+function toPlaceInput(p: Place, day: number): PlaceInput {
+  return {
+    day,
+    time: p.time,
+    title: p.title,
+    category: p.category,
+    lat: p.lat,
+    lng: p.lng,
+    addr: p.addr,
+    memo: p.memo,
+    linkLabel: p.linkLabel,
+    linkUrl: p.linkUrl,
+  };
+}
 
 function TripWorkspace({
   api,
@@ -149,6 +175,7 @@ function TripWorkspace({
   onOpenGuide: (cityId?: string | null) => void;
 }) {
   const { trip, places, budgetItems, checklist } = bundle;
+  const push = useToast();
   const guideMatches = useMemo(
     () => matchGuideCities(`${trip.dest} ${trip.title}`).slice(0, 2),
     [trip.dest, trip.title],
@@ -170,7 +197,14 @@ function TripWorkspace({
   );
   const numDays = daysMeta.length;
 
-  const extraPlaces = useMemo(() => places.filter((p) => p.day > numDays), [places, numDays]);
+  // day === 0 = 위시리스트(날짜 미정). DAY 1..N 일정·지도 핀·동선·거리 계산에서 완전히 분리한다.
+  const wishPlaces = useMemo(() => places.filter((p) => p.day === 0), [places]);
+  const schedulePlaces = useMemo(() => places.filter((p) => p.day >= 1), [places]);
+
+  const extraPlaces = useMemo(
+    () => schedulePlaces.filter((p) => p.day > numDays),
+    [schedulePlaces, numDays],
+  );
   const hasExtra = extraPlaces.length > 0;
 
   const activeDay: DayKey = useMemo(() => {
@@ -180,12 +214,13 @@ function TripWorkspace({
   }, [day, numDays, hasExtra]);
 
   const mapItems = useMemo(() => {
-    if (activeDay === 'all') return places;
+    if (activeDay === 'all') return schedulePlaces;
     if (activeDay === 'extra') return extraPlaces;
-    return places.filter((p) => p.day === activeDay);
-  }, [places, activeDay, extraPlaces]);
+    return schedulePlaces.filter((p) => p.day === activeDay);
+  }, [schedulePlaces, activeDay, extraPlaces]);
 
   const cta = useMemo(() => {
+    if (view === 'wish') return null;
     if (mapItems.length === 0) return null;
     const href =
       mapItems.length === 1 ? gmapSearch(mapItems[0]) : gmapDir(mapItems);
@@ -200,7 +235,7 @@ function TripWorkspace({
             ? `구글 지도에서 DAY ${activeDay} 장소 열기`
             : `구글 지도로 DAY ${activeDay} 경로 열기`;
     return { href, label };
-  }, [mapItems, activeDay]);
+  }, [mapItems, activeDay, view]);
 
   const members = useMemo(() => {
     const list: Array<{ uid: string; info: MemberInfo }> = [];
@@ -230,6 +265,10 @@ function TripWorkspace({
 
   const selectView = (key: ViewKey) => {
     setView(key);
+    if (key === 'wish' || view === 'wish') {
+      setActive(null);
+      setFitSignal((s) => s + 1);
+    }
     scrollContentTop();
   };
 
@@ -250,7 +289,8 @@ function TripWorkspace({
   };
 
   const handleMarkerSelect = (id: string) => {
-    if (view !== 'itinerary') setView('itinerary');
+    // 위시 탭의 ♥ 핀은 위시 탭에 머문 채 해당 위시 카드로 포커스한다.
+    if (view !== 'wish' && view !== 'itinerary') setView('itinerary');
     setActive({ id, source: 'marker' });
   };
 
@@ -275,6 +315,22 @@ function TripWorkspace({
     });
   }
   dayTabs.push({ key: 'all', main: '전체', sub: `${numDays}일`, aria: '전체 일정' });
+
+  /** 위시(0) ↔ DAY 1..N 즉시 이동 */
+  const movePlaceToDay = async (p: Place, targetDay: number) => {
+    const ok = await api.updatePlace(p.id, toPlaceInput(p, targetDay), { silent: true });
+    if (!ok) return;
+    setActive(null);
+    if (targetDay === 0) {
+      push(`‘${p.title}’을(를) 위시로 뺐어요. ♥`, 'ok');
+      return;
+    }
+    push(`‘${p.title}’을(를) DAY ${targetDay}로 옮겼어요.`, 'ok');
+    setDay(targetDay);
+    setView('itinerary');
+    setFitSignal((s) => s + 1);
+    scrollContentTop();
+  };
 
   const confirmDeletePlace = async (p: Place) => {
     setConfirmBusy(true);
@@ -314,51 +370,59 @@ function TripWorkspace({
         </header>
 
         <header className="hero">
-          <div className="hero-titles">
-            <p className="kicker">
-              {dateRangeText(trip.startDate, trip.endDate)} · {nightsText(trip.startDate, trip.endDate)}
-            </p>
-            <h1>{trip.title}</h1>
-            <p className="sub">
-              {trip.origin || '출발지 미정'}
-              {trip.dest ? ` → ${trip.dest}` : ''} · {members.length}명 함께
-            </p>
+          <div className="hero-top">
+            <div className="hero-titles">
+              <p className="kicker">
+                {dateRangeText(trip.startDate, trip.endDate)} · {nightsText(trip.startDate, trip.endDate)}
+              </p>
+              <h1>{trip.title}</h1>
+            </div>
+            <div className="hero-icon-actions">
+              <button
+                type="button"
+                className="icon-btn hero-icon-btn"
+                title="초대"
+                aria-label="초대"
+                onClick={() => setDialog({ kind: 'invite' })}
+              >
+                <span aria-hidden="true">🔗</span>
+              </button>
+              <button
+                type="button"
+                className="icon-btn hero-icon-btn"
+                title="여행 정보 수정"
+                aria-label="여행 정보 수정"
+                onClick={() => setDialog({ kind: 'trip-edit' })}
+              >
+                <span aria-hidden="true">✏️</span>
+              </button>
+            </div>
           </div>
-          <div className="hero-row">
+
+          <p className="sub">
+            {trip.origin || '출발지 미정'}
+            {trip.dest ? ` → ${trip.dest}` : ''}
+          </p>
+
+          <div className="hero-members" aria-label={`함께하는 사람 ${members.length}명`}>
             <div className="member-stack">
-              {members.slice(0, 5).map((m) => (
+              {members.slice(0, 6).map((m) => (
                 <Avatar
                   key={m.uid}
                   name={m.info.name}
                   photoURL={m.info.photoURL}
-                  size={24}
+                  size={26}
                   title={`${m.info.name}${m.uid === trip.ownerUid ? ' (방장)' : ''}`}
                 />
               ))}
-              {members.length > 5 && <span className="avatar-more">+{members.length - 5}</span>}
+              {members.length > 6 && <span className="avatar-more">+{members.length - 6}</span>}
             </div>
-            <div className="hero-actions">
-              <button
-                type="button"
-                className="btn btn-sm btn-soft"
-                onClick={() => setDialog({ kind: 'invite' })}
-              >
-                🔗 초대
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm btn-soft"
-                onClick={() => setDialog({ kind: 'trip-edit' })}
-              >
-                ✏️ 여행 정보
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm btn-guide"
-                onClick={() => onOpenGuide(null)}
-              >
-                🌍 여행 가이드
-              </button>
+            <span className="hero-member-count">{members.length}명 함께</span>
+          </div>
+
+          {/* 매칭되는 도시 가이드가 있을 때만 렌더링 — 없으면 빈 줄/여백도 만들지 않는다 */}
+          {guideMatches.length > 0 && (
+            <div className="hero-guide-row">
               {guideMatches.map((c) => (
                 <button
                   key={c.id}
@@ -370,29 +434,31 @@ function TripWorkspace({
                 </button>
               ))}
             </div>
-          </div>
+          )}
         </header>
 
         <div className="tabs-wrap" ref={tabsWrapRef}>
-          <nav className="day-tabs" role="tablist" aria-label="일차 선택">
-            {dayTabs.map((t) => {
-              const on = activeDay === t.key;
-              return (
-                <button
-                  key={String(t.key)}
-                  type="button"
-                  role="tab"
-                  aria-selected={on}
-                  aria-label={t.aria}
-                  className={`day-tab${on ? ' on' : ''}`}
-                  onClick={() => selectDay(t.key)}
-                >
-                  <span className="dt-main">{t.main}</span>
-                  <span className="dt-sub">{t.sub}</span>
-                </button>
-              );
-            })}
-          </nav>
+          {view !== 'wish' && (
+            <nav className="day-tabs" role="tablist" aria-label="일차 선택">
+              {dayTabs.map((t) => {
+                const on = activeDay === t.key;
+                return (
+                  <button
+                    key={String(t.key)}
+                    type="button"
+                    role="tab"
+                    aria-selected={on}
+                    aria-label={t.aria}
+                    className={`day-tab${on ? ' on' : ''}`}
+                    onClick={() => selectDay(t.key)}
+                  >
+                    <span className="dt-main">{t.main}</span>
+                    <span className="dt-sub">{t.sub}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          )}
           <div className="view-tabs" role="tablist" aria-label="보기 전환">
             {VIEW_TABS.map((v) => (
               <button
@@ -404,15 +470,31 @@ function TripWorkspace({
                 onClick={() => selectView(v.key)}
               >
                 {v.label}
+                {v.key === 'wish' && wishPlaces.length > 0 && (
+                  <span className="vt-count">{wishPlaces.length}</span>
+                )}
               </button>
             ))}
           </div>
         </div>
 
         <main className="content" ref={contentRef} id="content">
+          {view === 'wish' && (
+            <WishlistView
+              places={wishPlaces}
+              daysMeta={daysMeta}
+              active={active}
+              onCardClick={handleCardClick}
+              onAddWish={() => setDialog({ kind: 'place', mode: 'create', day: 0 })}
+              onEditPlace={(p) => setDialog({ kind: 'place', mode: 'edit', place: p })}
+              onDeletePlace={(p) => setDialog({ kind: 'confirm-delete-place', place: p })}
+              onMovePlace={(p, dir) => void api.movePlace(p.id, dir)}
+              onMoveToDay={(p, d) => void movePlaceToDay(p, d)}
+            />
+          )}
           {view === 'itinerary' && (
             <ItineraryView
-              places={places}
+              places={schedulePlaces}
               daysMeta={daysMeta}
               dayTitles={trip.dayTitles}
               activeDay={activeDay}
@@ -422,6 +504,7 @@ function TripWorkspace({
               onEditPlace={(p) => setDialog({ kind: 'place', mode: 'edit', place: p })}
               onDeletePlace={(p) => setDialog({ kind: 'confirm-delete-place', place: p })}
               onMovePlace={(p, dir) => void api.movePlace(p.id, dir)}
+              onMoveToWish={(p) => void movePlaceToDay(p, 0)}
             />
           )}
           {view === 'budget' && (
@@ -457,7 +540,7 @@ function TripWorkspace({
         <MapView
           places={places}
           daysMeta={daysMeta}
-          day={activeDay}
+          day={view === 'wish' ? 'wish' : activeDay}
           active={active}
           onMarkerSelect={handleMarkerSelect}
           onPopupClosed={handlePopupClosed}
@@ -474,11 +557,11 @@ function TripWorkspace({
         <button
           type="button"
           className="fit-btn"
-          title="현재 일정에 맞추기"
-          aria-label="현재 일정에 맞추기"
+          title="줌 맞춤"
+          aria-label="줌 맞춤"
           onClick={() => setFitSignal((s) => s + 1)}
         >
-          ⤢
+          <span aria-hidden="true">⤢</span> 줌 맞춤
         </button>
         {cta && (
           <div className="cta-bar">
@@ -515,7 +598,7 @@ function TripWorkspace({
         <PlaceDialog
           mode="create"
           daysMeta={daysMeta}
-          defaultDay={typeof activeDay === 'number' ? activeDay : 1}
+          defaultDay={dialog.day}
           onClose={() => setDialog({ kind: 'none' })}
           onSave={(input) => api.addPlace(input)}
         />
@@ -565,7 +648,11 @@ function TripWorkspace({
       {dialog.kind === 'confirm-delete-place' && (
         <ConfirmDialog
           title="장소를 삭제할까요?"
-          message={`「${dialog.place.title}」을(를) 이 일정에서 삭제해요. 되돌릴 수 없어요.`}
+          message={
+            dialog.place.day === 0
+              ? `「${dialog.place.title}」을(를) 위시리스트에서 삭제해요. 되돌릴 수 없어요.`
+              : `「${dialog.place.title}」을(를) 이 일정에서 삭제해요. 되돌릴 수 없어요.`
+          }
           confirmLabel="장소 삭제"
           busy={confirmBusy}
           onConfirm={() => void confirmDeletePlace(dialog.place)}

@@ -11,10 +11,13 @@ export interface ActivePlace {
   source: 'card' | 'marker';
 }
 
+/** 지도에 표시할 모드 — 'wish' 는 day: 0 위시 장소 전용(♥ 핀, 번호·동선 없음) */
+export type MapDay = DayKey | 'wish';
+
 interface Props {
   places: Place[]; // 여행의 전체 장소 (day, order 순 정렬)
   daysMeta: DayMeta[];
-  day: DayKey; // 'all' | 'extra' | 1..N
+  day: MapDay; // 'all' | 'extra' | 'wish' | 1..N
   active: ActivePlace | null;
   onMarkerSelect: (id: string) => void;
   onPopupClosed: (id: string) => void;
@@ -23,11 +26,19 @@ interface Props {
 
 interface BuiltItem {
   place: Place;
+  /** 0 = 위시리스트 ♥ 핀 (번호 없음) */
   num: number;
 }
 
-function itemsFor(places: Place[], day: DayKey, numDays: number): BuiltItem[] {
-  if (day === 'all') return places.map((p, i) => ({ place: p, num: i + 1 }));
+function itemsFor(places: Place[], day: MapDay, numDays: number): BuiltItem[] {
+  if (day === 'wish') {
+    // day === 0 위시 장소만 — 번호·클러스터·동선 없이 ♥ 핀으로
+    return places.filter((p) => p.day === 0).map((p) => ({ place: p, num: 0 }));
+  }
+  if (day === 'all') {
+    // day 0(위시)은 ‘전체’ 일정과 번호 핀에서 제외
+    return places.filter((p) => p.day >= 1).map((p, i) => ({ place: p, num: i + 1 }));
+  }
   if (day === 'extra') {
     return places.filter((p) => p.day > numDays).map((p, i) => ({ place: p, num: i + 1 }));
   }
@@ -39,8 +50,9 @@ function itemsFor(places: Place[], day: DayKey, numDays: number): BuiltItem[] {
 function popupHtml(item: BuiltItem, daysMeta: DayMeta[]): string {
   const p = item.place;
   const cat = CATS[p.category];
-  const meta = daysMeta[p.day - 1];
-  const dayLabel = meta ? `DAY ${p.day} · ${meta.short}` : `DAY ${p.day} · 기간 외`;
+  const isWish = p.day === 0;
+  const meta = isWish ? undefined : daysMeta[p.day - 1];
+  const dayLabel = isWish ? '♥ 위시리스트' : meta ? `DAY ${p.day} · ${meta.short}` : `DAY ${p.day} · 기간 외`;
   const links: string[] = [
     `<a href="${escHtml(gmapSearch(p))}" target="_blank" rel="noopener noreferrer">구글 지도 열기 ↗</a>`,
   ];
@@ -53,7 +65,7 @@ function popupHtml(item: BuiltItem, daysMeta: DayMeta[]): string {
   }
   return `<div class="pop">
     <div class="pop-top">
-      <span class="pop-num" style="background:${cat.color}">${item.num}</span>
+      <span class="pop-num${isWish ? ' wish' : ''}" style="background:${isWish ? '#ec4899' : cat.color}">${isWish ? '♥' : item.num}</span>
       <span class="pop-day">${escHtml(dayLabel)}</span>
       <span class="pop-time">${escHtml(p.time)}</span>
     </div>
@@ -85,7 +97,7 @@ export default function MapView({
   const callbacksRef = useRef({ onMarkerSelect, onPopupClosed });
   callbacksRef.current = { onMarkerSelect, onPopupClosed };
   const fitRef = useRef<() => void>(() => {});
-  const prevDayRef = useRef<DayKey | null>(null);
+  const prevDayRef = useRef<MapDay | null>(null);
   const prevCountRef = useRef(-1);
 
   const numDays = daysMeta.length;
@@ -164,68 +176,73 @@ export default function MapView({
       });
     }
 
-    // 일차별 점선 동선 + (일차 선택 시) 구간 거리 라벨
-    const groups = new Map<number, BuiltItem[]>();
-    for (const it of items) {
-      const arr = groups.get(it.place.day) ?? [];
-      arr.push(it);
-      groups.set(it.place.day, arr);
-    }
-    groups.forEach((list) => {
-      const pts = list.map((it) => [it.place.lat, it.place.lng] as L.LatLngTuple);
-      if (pts.length > 1) {
-        L.polyline(pts, {
-          color: '#ffffff',
-          weight: 7,
-          opacity: 0.9,
-          lineCap: 'round',
-          interactive: false,
-        }).addTo(lineLayer);
-        L.polyline(pts, {
-          color: '#475569',
-          weight: 3,
-          opacity: 0.9,
-          dashArray: '9 9',
-          lineCap: 'butt',
-          interactive: false,
-        }).addTo(lineLayer);
+    // 일차별 점선 동선 + (일차 선택 시) 구간 거리 라벨 — 위시('wish')는 동선 없음
+    if (day !== 'wish') {
+      const groups = new Map<number, BuiltItem[]>();
+      for (const it of items) {
+        const arr = groups.get(it.place.day) ?? [];
+        arr.push(it);
+        groups.set(it.place.day, arr);
+      }
+      groups.forEach((list) => {
+        const pts = list.map((it) => [it.place.lat, it.place.lng] as L.LatLngTuple);
+        if (pts.length > 1) {
+          L.polyline(pts, {
+            color: '#ffffff',
+            weight: 7,
+            opacity: 0.9,
+            lineCap: 'round',
+            interactive: false,
+          }).addTo(lineLayer);
+          L.polyline(pts, {
+            color: '#475569',
+            weight: 3,
+            opacity: 0.9,
+            dashArray: '9 9',
+            lineCap: 'butt',
+            interactive: false,
+          }).addTo(lineLayer);
 
-        if (day !== 'all') {
-          for (let i = 1; i < list.length; i++) {
-            const a = list[i - 1].place;
-            const b = list[i].place;
-            const mid: L.LatLngTuple = [(a.lat + b.lat) / 2, (a.lng + b.lng) / 2];
-            L.marker(mid, {
-              interactive: false,
-              keyboard: false,
-              icon: L.divIcon({
-                className: 'leg-label-wrap',
-                html: `<span class="leg-label">${escHtml(fmtDist(haversine(a, b)))}</span>`,
-                iconSize: [64, 22],
-                iconAnchor: [32, 11],
-              }),
-            }).addTo(labelLayer);
+          if (day !== 'all') {
+            for (let i = 1; i < list.length; i++) {
+              const a = list[i - 1].place;
+              const b = list[i].place;
+              const mid: L.LatLngTuple = [(a.lat + b.lat) / 2, (a.lng + b.lng) / 2];
+              L.marker(mid, {
+                interactive: false,
+                keyboard: false,
+                icon: L.divIcon({
+                  className: 'leg-label-wrap',
+                  html: `<span class="leg-label">${escHtml(fmtDist(haversine(a, b)))}</span>`,
+                  iconSize: [64, 22],
+                  iconAnchor: [32, 11],
+                }),
+              }).addTo(labelLayer);
+            }
           }
         }
-      }
-    });
+      });
+    }
 
-    // 번호 핀 (카테고리 색)
+    // 번호 핀 (카테고리 색) — 위시 모드는 ♥ 핑크 핀(번호 없음)
+    const isWish = day === 'wish';
     for (const it of items) {
       const p = it.place;
       const cat = CATS[p.category];
       const icon = L.divIcon({
         className: 'pin-wrap',
-        html: `<div class="pin" style="background:${cat.color}">${it.num}</div>`,
+        html: isWish
+          ? `<div class="pin wish-pin">♥</div>`
+          : `<div class="pin" style="background:${cat.color}">${it.num}</div>`,
         iconSize: [32, 32],
         iconAnchor: [16, 16],
         popupAnchor: [0, -18],
       });
       const marker = L.marker([p.lat, p.lng], {
         icon,
-        zIndexOffset: 100 + it.num,
+        zIndexOffset: 100 + (isWish ? 200 : it.num),
         keyboard: true,
-        title: `${p.time} ${p.title}`,
+        title: p.time ? `${p.time} ${p.title}` : `♥ ${p.title}`,
       });
       marker.bindPopup(popupHtml(it, daysMeta), {
         maxWidth: 280,

@@ -45,7 +45,7 @@ export interface PlannerApi {
   addPlace: (input: PlaceInput) => Promise<boolean>;
   /** 여행 가이드에서 특정 여행(선택된 여행과 무관)에 장소를 바로 담을 때 */
   addPlaceToTrip: (tripId: string, input: PlaceInput) => Promise<boolean>;
-  updatePlace: (id: string, input: PlaceInput) => Promise<boolean>;
+  updatePlace: (id: string, input: PlaceInput, opts?: { silent?: boolean }) => Promise<boolean>;
   deletePlace: (id: string) => Promise<void>;
   movePlace: (id: string, dir: -1 | 1) => Promise<void>;
 

@@ -31,7 +31,10 @@ export default function PlaceDialog({
   onClose,
 }: Props) {
   const [day, setDay] = useState<number>(
-    initial?.day ?? Math.min(Math.max(defaultDay, 1), Math.max(1, daysMeta.length)),
+    initial?.day ??
+      (defaultDay === 0
+        ? 0
+        : Math.min(Math.max(defaultDay, 1), Math.max(1, daysMeta.length))),
   );
   const [time, setTime] = useState(initial?.time ?? '10:00');
   const [title, setTitle] = useState(initial?.title ?? '');
@@ -132,7 +135,7 @@ export default function PlaceDialog({
   };
 
   const extraDayOption =
-    initial && initial.day > daysMeta.length
+    initial && initial.day > 1 && initial.day > daysMeta.length
       ? { value: initial.day, label: `DAY ${initial.day} (기간 외)` }
       : null;
 
@@ -158,6 +161,7 @@ export default function PlaceDialog({
           <label className="field">
             <span>일차</span>
             <select value={day} onChange={(e) => setDay(Number(e.target.value))}>
+              <option value={0}>♥ 위시리스트 (날짜 미정)</option>
               {daysMeta.map((d) => (
                 <option key={d.day} value={d.day}>
                   DAY {d.day} · {d.md} ({d.dow})

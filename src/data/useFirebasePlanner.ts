@@ -497,7 +497,7 @@ export function useFirebasePlanner({ user, push }: Options): PlannerApi {
   );
 
   const updatePlace = useCallback(
-    async (id: string, input: PlaceInput): Promise<boolean> => {
+    async (id: string, input: PlaceInput, opts?: { silent?: boolean }): Promise<boolean> => {
       const b = bundleRef.current;
       if (!db || !selectedTripId || !b) return false;
       try {
@@ -515,7 +515,7 @@ export function useFirebasePlanner({ user, push }: Options): PlannerApi {
           order,
           updatedAt: Date.now(),
         });
-        push('장소를 수정했어요.', 'ok');
+        if (!opts?.silent) push('장소를 수정했어요.', 'ok');
         return true;
       } catch (err) {
         handleErr(err);

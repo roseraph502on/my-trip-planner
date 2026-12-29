@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Avatar from './components/Avatar';
 import Guide from './components/Guide';
 import Landing from './components/Landing';
+import MyWishlist from './components/MyWishlist';
 import Planner from './components/Planner';
 import ScreenTabs from './components/ScreenTabs';
 import { ToastProvider, useToast } from './components/Toast';
@@ -9,10 +10,31 @@ import { useAuthSession } from './data/useAuthSession';
 import { useDemoPlanner } from './data/useDemoPlanner';
 import { useFirebasePlanner } from './data/useFirebasePlanner';
 import type { GuideTab } from './data/travelGuide';
+import { useWishlist } from './data/wishlistStore';
 import { firebaseReady } from './firebase';
 import type { PushToast, SessionUser } from './types';
 
 type Screen = 'planner' | 'guide';
+
+/** 상단 헤더 우측 — 내 계정 바로 왼쪽의 ‘♡ 위시리스트’ 버튼 (모든 워크스페이스 화면 공통) */
+function HeaderWishButton({ onClick }: { onClick: () => void }) {
+  const items = useWishlist();
+  return (
+    <button
+      type="button"
+      className="btn btn-ghost btn-sm wish-header-btn"
+      onClick={onClick}
+      title="나의 위시리스트 열기"
+      aria-label={items.length > 0 ? `나의 위시리스트 열기 (${items.length}개)` : '나의 위시리스트 열기'}
+    >
+      <span className="wh-heart" aria-hidden="true">
+        ♡
+      </span>
+      <span className="wh-label">위시리스트</span>
+      {items.length > 0 && <span className="wish-count">{items.length}</span>}
+    </button>
+  );
+}
 
 /** 워크스페이스(데모/Firebase) 공통 — 내 여행 ↔ 🌍 여행 가이드 화면 전환 상태 */
 function useWorkspaceNav(initialScreen: Screen) {
@@ -176,17 +198,19 @@ function DemoWorkspace({
 }) {
   const api = useDemoPlanner(push);
   const nav = useWorkspaceNav(initialScreen);
+  const [wishOpen, setWishOpen] = useState(false);
   const headerRight = (
     <>
       <span className="mode-badge">데모 체험</span>
+      <HeaderWishButton onClick={() => setWishOpen(true)} />
       <button type="button" className="btn btn-google btn-sm" onClick={onSignIn}>
         Google로 로그인
       </button>
     </>
   );
 
-  if (nav.screen === 'guide') {
-    return (
+  const screen =
+    nav.screen === 'guide' ? (
       <Guide
         api={api}
         headerRight={headerRight}
@@ -196,17 +220,30 @@ function DemoWorkspace({
         tab={nav.guideTab}
         onTabChange={nav.setGuideTab}
       />
+    ) : (
+      <Planner
+        api={api}
+        listBack={{ label: '체험 종료', onClick: onExit }}
+        headerRight={headerRight}
+        topNav={<ScreenTabs active="planner" onPlanner={() => {}} onGuide={() => nav.openGuide(null)} />}
+        onOpenGuide={nav.openGuide}
+      />
     );
-  }
 
   return (
-    <Planner
-      api={api}
-      listBack={{ label: '체험 종료', onClick: onExit }}
-      headerRight={headerRight}
-      topNav={<ScreenTabs active="planner" onPlanner={() => {}} onGuide={() => nav.openGuide(null)} />}
-      onOpenGuide={nav.openGuide}
-    />
+    <>
+      {screen}
+      {wishOpen && (
+        <MyWishlist
+          api={api}
+          onClose={() => setWishOpen(false)}
+          onOpenPlanner={() => {
+            setWishOpen(false);
+            nav.openPlanner();
+          }}
+        />
+      )}
+    </>
   );
 }
 
@@ -225,6 +262,7 @@ function LiveWorkspace({
 }) {
   const api = useFirebasePlanner({ user, push });
   const nav = useWorkspaceNav('planner');
+  const [wishOpen, setWishOpen] = useState(false);
   const joinStarted = useRef(false);
   const apiRef = useRef(api);
   apiRef.current = api;
@@ -247,6 +285,7 @@ function LiveWorkspace({
 
   const headerRight = (
     <>
+      <HeaderWishButton onClick={() => setWishOpen(true)} />
       <span className="user-chip" title={user.email}>
         <Avatar name={user.name} photoURL={user.photoURL} size={24} />
         <span className="user-name">{user.name}</span>
@@ -257,8 +296,8 @@ function LiveWorkspace({
     </>
   );
 
-  if (nav.screen === 'guide') {
-    return (
+  const screen =
+    nav.screen === 'guide' ? (
       <Guide
         api={api}
         headerRight={headerRight}
@@ -268,15 +307,28 @@ function LiveWorkspace({
         tab={nav.guideTab}
         onTabChange={nav.setGuideTab}
       />
+    ) : (
+      <Planner
+        api={api}
+        headerRight={headerRight}
+        topNav={<ScreenTabs active="planner" onPlanner={() => {}} onGuide={() => nav.openGuide(null)} />}
+        onOpenGuide={nav.openGuide}
+      />
     );
-  }
 
   return (
-    <Planner
-      api={api}
-      headerRight={headerRight}
-      topNav={<ScreenTabs active="planner" onPlanner={() => {}} onGuide={() => nav.openGuide(null)} />}
-      onOpenGuide={nav.openGuide}
-    />
+    <>
+      {screen}
+      {wishOpen && (
+        <MyWishlist
+          api={api}
+          onClose={() => setWishOpen(false)}
+          onOpenPlanner={() => {
+            setWishOpen(false);
+            nav.openPlanner();
+          }}
+        />
+      )}
+    </>
   );
 }

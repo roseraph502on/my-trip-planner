@@ -17,6 +17,14 @@ import {
   type GuideSpot,
   type GuideTab,
 } from '../data/travelGuide';
+import {
+  guideWishId,
+  toggleGuideWish,
+  useWishlist,
+  wishlistItemFromFood,
+  wishlistItemFromSpot,
+} from '../data/wishlistStore';
+import { useToast } from './Toast';
 
 interface Props {
   city: GuideCity;
@@ -28,7 +36,24 @@ interface Props {
 
 export default function GuideCityView({ city, tab, onTabChange, onBack, onAdd }: Props) {
   const w = getCityCurrentWeather(city, currentMonth());
-  const isCN = city.country === '중국';
+  const isCN = city.country === '中国';
+  const push = useToast();
+  const wishItems = useWishlist();
+  const savedIds = new Set(wishItems.map((i) => i.id));
+
+  const toggleWish = (kind: 'spot' | 'food', item: { id: string; name: string }) => {
+    const saved = toggleGuideWish(
+      kind === 'spot'
+        ? wishlistItemFromSpot(city, item as GuideSpot)
+        : wishlistItemFromFood(city, item as GuideFood),
+    );
+    push(
+      saved
+        ? `‘${item.name}’을(를) 나의 위시리스트에 찜했어요 ♥`
+        : `‘${item.name}’을(를) 나의 위시리스트에서 뺐어요.`,
+      saved ? 'ok' : 'info',
+    );
+  };
 
   return (
     <main className="guide-city" aria-label={`${city.country} ${city.name} 가이드`}>
@@ -123,7 +148,14 @@ export default function GuideCityView({ city, tab, onTabChange, onBack, onAdd }:
         {tab === 'spots' && (
           <div className="gplace-grid">
             {city.spots.map((s) => (
-              <SpotCard key={s.id} city={city} spot={s} onAdd={onAdd} />
+              <SpotCard
+                key={s.id}
+                city={city}
+                spot={s}
+                saved={savedIds.has(guideWishId(city.id, 'spot', s.id))}
+                onToggleWish={(spot) => toggleWish('spot', spot)}
+                onAdd={onAdd}
+              />
             ))}
           </div>
         )}
@@ -131,7 +163,15 @@ export default function GuideCityView({ city, tab, onTabChange, onBack, onAdd }:
         {tab === 'foods' && (
           <div className="gfood-grid">
             {city.foods.map((f) => (
-              <FoodCard key={f.id} city={city} food={f} isCN={isCN} onAdd={onAdd} />
+              <FoodCard
+                key={f.id}
+                city={city}
+                food={f}
+                isCN={isCN}
+                saved={savedIds.has(guideWishId(city.id, 'food', f.id))}
+                onToggleWish={(food) => toggleWish('food', food)}
+                onAdd={onAdd}
+              />
             ))}
           </div>
         )}
@@ -229,10 +269,14 @@ export default function GuideCityView({ city, tab, onTabChange, onBack, onAdd }:
 function SpotCard({
   city,
   spot,
+  saved,
+  onToggleWish,
   onAdd,
 }: {
   city: GuideCity;
   spot: GuideSpot;
+  saved: boolean;
+  onToggleWish: (spot: GuideSpot) => void;
   onAdd: (target: GuideAddTarget) => void;
 }) {
   const d = guideImgDim(spot.img);
@@ -248,6 +292,19 @@ function SpotCard({
           height={d[1]}
         />
         <span className="gp-cat">{spot.cat}</span>
+        <button
+          type="button"
+          className={`gwish-btn${saved ? ' on' : ''}`}
+          aria-pressed={saved}
+          aria-label={saved ? `${spot.name} 위시리스트에서 빼기` : `${spot.name} 위시리스트에 찜하기`}
+          title={saved ? '위시리스트에서 빼기' : '위시리스트에 찜하기'}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleWish(spot);
+          }}
+        >
+          <span aria-hidden="true">{saved ? '♥' : '♡'}</span>
+        </button>
       </div>
       <div className="gp-body">
         <h3>{spot.name}</h3>
@@ -275,16 +332,33 @@ function FoodCard({
   city,
   food,
   isCN,
+  saved,
+  onToggleWish,
   onAdd,
 }: {
   city: GuideCity;
   food: GuideFood;
   isCN: boolean;
+  saved: boolean;
+  onToggleWish: (food: GuideFood) => void;
   onAdd: (target: GuideAddTarget) => void;
 }) {
   return (
     <article className="gfood-card" data-food-id={food.id}>
       <div className="gf-head">
+        <button
+          type="button"
+          className={`gwish-btn gf-wish-btn${saved ? ' on' : ''}`}
+          aria-pressed={saved}
+          aria-label={saved ? `${food.name} 위시리스트에서 빼기` : `${food.name} 위시리스트에 찜하기`}
+          title={saved ? '위시리스트에서 빼기' : '위시리스트에 찜하기'}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleWish(food);
+          }}
+        >
+          <span aria-hidden="true">{saved ? '♥' : '♡'}</span>
+        </button>
         <h3>{food.name}</h3>
         {food.local && <div className="gp-local">{food.local}</div>}
         <p className="gp-desc">{food.desc}</p>

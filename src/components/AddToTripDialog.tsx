@@ -13,8 +13,13 @@ import { useToast } from './Toast';
 
 interface Props {
   api: PlannerApi;
-  city: GuideCity;
+  /** 가이드 도시에서 담을 때 (도시 매칭·새 여행 이름에 사용) */
+  city?: GuideCity | null;
+  /** 가이드가 아닌 항목(내 위시리스트 직접 추가 등)의 출처 표시 */
+  sourceLabel?: { flag: string; name: string };
   target: GuideAddTarget;
+  /** 담을 일차 기본 선택 — 0 = ♥ 위시리스트(날짜 미정) */
+  defaultDay?: number;
   onClose: () => void;
   onOpenPlanner: () => void;
 }
@@ -32,12 +37,27 @@ interface DoneState {
   hasCoords: boolean;
 }
 
-export default function AddToTripDialog({ api, city, target, onClose, onOpenPlanner }: Props) {
+function dayLabel(day: number): string {
+  return day === 0 ? '위시리스트' : `DAY ${day}`;
+}
+
+export default function AddToTripDialog({
+  api,
+  city,
+  sourceLabel,
+  target,
+  defaultDay = 1,
+  onClose,
+  onOpenPlanner,
+}: Props) {
   const push = useToast();
   const trips = api.trips;
+  const cityName = city ? shortCityName(city) : sourceLabel?.name || '내 위시리스트';
+  const cityFlag = city ? city.flag : sourceLabel?.flag || '📌';
+  const initialDay = defaultDay === 0 ? 0 : 1;
 
   const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
-  const [day, setDay] = useState(1);
+  const [day, setDay] = useState(initialDay);
   const [optionIdx, setOptionIdx] = useState(0);
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -77,13 +97,13 @@ export default function AddToTripDialog({ api, city, target, onClose, onOpenPlan
   useEffect(() => {
     if (selectedTripId) return;
     if (trips.length === 0) return;
-    const matched = trips.find((t) =>
-      matchGuideCities(`${t.dest} ${t.title}`).some((c) => c.id === city.id),
-    );
+    const matched = city
+      ? trips.find((t) => matchGuideCities(`${t.dest} ${t.title}`).some((c) => c.id === city.id))
+      : undefined;
     const current = api.selectedTripId ? trips.find((t) => t.id === api.selectedTripId) : undefined;
     const pick = matched ?? current ?? trips[0];
     setSelectedTripId(pick.id);
-  }, [trips, selectedTripId, city.id, api.selectedTripId]);
+  }, [trips, selectedTripId, city, api.selectedTripId]);
 
   const selectedTrip = useMemo(
     () => trips.find((t) => t.id === selectedTripId) ?? null,
@@ -94,7 +114,7 @@ export default function AddToTripDialog({ api, city, target, onClose, onOpenPlan
     [selectedTrip],
   );
   const numDays = Math.max(1, daysMeta.length);
-  const safeDay = Math.min(Math.max(day, 1), numDays);
+  const safeDay = day === 0 ? 0 : Math.min(Math.max(day, 1), numDays);
 
   const option = target.options[optionIdx] ?? target.options[0];
   const resolvedCoords = (() => {
@@ -103,19 +123,21 @@ export default function AddToTripDialog({ api, city, target, onClose, onOpenPlan
       if (geo.status === 'found') return { lat: geo.lat, lng: geo.lng, has: true };
       return { lat: 0, lng: 0, has: false };
     }
-    const has = Number.isFinite(option.lat) && Number.isFinite(option.lng) && !(option.lat === 0 && option.lng === 0);
+    const has =
+      Number.isFinite(option.lat) &&
+      Number.isFinite(option.lng) &&
+      !(option.lat === 0 && option.lng === 0);
     return { lat: option.lat, lng: option.lng, has };
   })();
 
   const handleCreateTrip = async () => {
     if (creating) return;
     setCreating(true);
-    const name = shortCityName(city);
     const today = toISODate(new Date());
     const id = await api.createTrip({
-      title: `${name} 여행`,
+      title: `${cityName} 여행`,
       origin: '',
-      dest: name,
+      dest: cityName,
       startDate: today,
       endDate: addDays(today, 2),
       budget: 0,
@@ -123,7 +145,7 @@ export default function AddToTripDialog({ api, city, target, onClose, onOpenPlan
     setCreating(false);
     if (id) {
       setSelectedTripId(id);
-      setDay(1);
+      setDay(initialDay);
     }
   };
 
@@ -133,7 +155,7 @@ export default function AddToTripDialog({ api, city, target, onClose, onOpenPlan
     if (target.kind === 'checklist') {
       const ok = await api.addChecklistToTrip(selectedTrip.id, {
         label: target.title,
-        desc: `${shortCityName(city)} 가이드 체크리스트`,
+        desc: `${cityName} 가이드 체크리스트`,
       });
       setBusy(false);
       if (ok) {
@@ -166,10 +188,11 @@ export default function AddToTripDialog({ api, city, target, onClose, onOpenPlan
     });
     setBusy(false);
     if (ok) {
+      const where = dayLabel(safeDay);
       push(
         resolvedCoords.has
-          ? `‘${target.title}’을(를) ‘${selectedTrip.title}’ DAY ${safeDay}에 담았어요!`
-          : `‘${target.title}’을(를) ‘${selectedTrip.title}’ DAY ${safeDay}에 담았어요. 좌표는 내 여행에서 수정으로 넣을 수 있어요.`,
+          ? `‘${target.title}’을(를) ‘${selectedTrip.title}’ ${where}에 담았어요!`
+          : `‘${target.title}’을(를) ‘${selectedTrip.title}’ ${where}에 담았어요. 좌표는 내 여행에서 수정으로 넣을 수 있어요.`,
         'ok',
       );
       setDone({
@@ -187,12 +210,16 @@ export default function AddToTripDialog({ api, city, target, onClose, onOpenPlan
     return (
       <Modal
         title="내 여행에 담았어요!"
-        subtitle={`${city.flag} ${city.name} · ${target.title}`}
+        subtitle={
+          city
+            ? `${cityFlag} ${city.name} · ${target.title}`
+            : `${cityFlag} ${cityName} · ${target.title}`
+        }
         onClose={onClose}
         footer={
           <>
             <button type="button" className="btn btn-ghost" onClick={onClose}>
-              계속 가이드 보기
+              계속 {city ? '가이드' : '위시리스트'} 보기
             </button>
             <button
               type="button"
@@ -214,14 +241,20 @@ export default function AddToTripDialog({ api, city, target, onClose, onOpenPlan
           <h3>
             {done.kind === 'checklist'
               ? `‘${done.tripTitle}’ 체크리스트에 추가했어요`
-              : `‘${done.tripTitle}’ DAY ${done.day}에 추가했어요`}
+              : `‘${done.tripTitle}’ ${dayLabel(done.day)}에 추가했어요`}
           </h3>
           <p>
             {done.kind === 'checklist'
               ? '내 여행의 체크리스트 탭에서 함께 체크할 수 있어요.'
-              : done.hasCoords
-                ? '지도 번호 핀과 점선 동선에 바로 반영돼요. 시간·메모는 내 여행에서 언제든 고칠 수 있어요.'
-                : '좌표를 찾지 못해 지도 핀 없이 담았어요. 내 여행에서 ✏️ 수정을 눌러 장소 검색으로 좌표를 넣을 수 있어요.'}
+              : done.day === 0
+                ? `내 여행의 위시 탭에 담겨 있어요. 각 장소의 DAY 1~${numDays} 버튼으로 일정에 바로 옮길 수 있어요.${
+                    done.hasCoords
+                      ? ''
+                      : ' 좌표를 찾지 못해 지도 핀 없이 담았어요. 내 여행에서 ✏️ 수정을 눌러 장소 검색으로 좌표를 넣을 수 있어요.'
+                  }`
+                : done.hasCoords
+                  ? '지도 번호 핀과 점선 동선에 바로 반영돼요. 시간·메모는 내 여행에서 언제든 고칠 수 있어요.'
+                  : '좌표를 찾지 못해 지도 핀 없이 담았어요. 내 여행에서 ✏️ 수정을 눌러 장소 검색으로 좌표를 넣을 수 있어요.'}
           </p>
         </div>
       </Modal>
@@ -232,13 +265,15 @@ export default function AddToTripDialog({ api, city, target, onClose, onOpenPlan
   const confirmLabel = isChecklist
     ? '체크리스트에 추가'
     : selectedTrip
-      ? `DAY ${safeDay}에 담기`
+      ? safeDay === 0
+        ? '위시리스트에 담기'
+        : `DAY ${safeDay}에 담기`
       : '여행을 먼저 선택';
 
   return (
     <Modal
       title="내 여행에 담기"
-      subtitle={`${city.flag} ${shortCityName(city)} · ${target.subtitle} · ${target.title}`}
+      subtitle={`${cityFlag} ${cityName} · ${target.subtitle} · ${target.title}`}
       onClose={onClose}
       footer={
         <>
@@ -298,7 +333,9 @@ export default function AddToTripDialog({ api, city, target, onClose, onOpenPlan
               )
             ) : option ? (
               <p className="at-coord ok">
-                ✓ 실측 좌표 · {option.label} ({option.lat.toFixed(5)}, {option.lng.toFixed(5)})
+                {resolvedCoords.has
+                  ? `✓ 실측 좌표 · ${option.label} (${option.lat.toFixed(5)}, ${option.lng.toFixed(5)})`
+                  : `⚠️ 좌표 없음 · ${option.label} — 지도 핀 없이 담겨요.`}
               </p>
             ) : null}
           </section>
@@ -307,7 +344,7 @@ export default function AddToTripDialog({ api, city, target, onClose, onOpenPlan
         <section className="at-section">
           <h4 className="at-label">✈️ 담을 여행</h4>
           {trips.length === 0 ? (
-            <p className="at-empty">아직 여행이 없어요. 아래 버튼으로 이 도시 여행을 바로 만들어 보세요.</p>
+            <p className="at-empty">아직 여행이 없어요. 아래 버튼으로 새 여행을 바로 만들어 보세요.</p>
           ) : (
             <div className="at-trips">
               {trips.map((t) => (
@@ -318,7 +355,7 @@ export default function AddToTripDialog({ api, city, target, onClose, onOpenPlan
                     checked={selectedTripId === t.id}
                     onChange={() => {
                       setSelectedTripId(t.id);
-                      setDay(1);
+                      setDay(initialDay);
                     }}
                   />
                   <span>
@@ -338,7 +375,9 @@ export default function AddToTripDialog({ api, city, target, onClose, onOpenPlan
             onClick={() => void handleCreateTrip()}
             disabled={creating}
           >
-            {creating ? '새 여행을 만드는 중…' : `＋ 이 도시로 새 여행 만들기 (${shortCityName(city)} · 2박 3일)`}
+            {creating
+              ? '새 여행을 만드는 중…'
+              : `＋ ${city ? '이 도시로 새 여행 만들기' : '새 여행 만들기'} (${cityName} · 2박 3일)`}
           </button>
         </section>
 
@@ -347,6 +386,15 @@ export default function AddToTripDialog({ api, city, target, onClose, onOpenPlan
             <h4 className="at-label">📅 담을 일차</h4>
             {selectedTrip ? (
               <div className="at-days" role="group" aria-label="담을 일차 선택">
+                <button
+                  type="button"
+                  className={`at-day at-day-wish${safeDay === 0 ? ' on' : ''}`}
+                  aria-pressed={safeDay === 0}
+                  onClick={() => setDay(0)}
+                >
+                  <b>♥ 위시리스트</b>
+                  <small>날짜 미정</small>
+                </button>
                 {daysMeta.map((d) => (
                   <button
                     key={d.day}
@@ -368,6 +416,9 @@ export default function AddToTripDialog({ api, city, target, onClose, onOpenPlan
 
         <p className="at-foot-note">
           담은 뒤에는 ‘내 여행’의 일정·지도 번호 핀·점선 동선에 바로 반영돼요.
+          {!isChecklist && safeDay === 0
+            ? ' 위시리스트에 담으면 날짜를 정하기 전에 모아 두고, 내 여행 위시 탭에서 DAY 1~N으로 바로 옮길 수 있어요.'
+            : ''}
           {!isChecklist && !needsGeocode && !resolvedCoords.has
             ? ' 이 항목은 좌표가 없어 지도 핀 없이 저장돼요.'
             : ''}

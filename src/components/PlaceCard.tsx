@@ -13,6 +13,8 @@ interface Props {
   onEdit: (place: Place) => void;
   onDelete: (place: Place) => void;
   onMove: (place: Place, dir: -1 | 1) => void;
+  /** ♥ 위시로 빼기 (day: 0 으로 이동) — 일정 카드에서만 제공 */
+  onMoveToWish?: (place: Place) => void;
 }
 
 export default function PlaceCard({
@@ -25,6 +27,7 @@ export default function PlaceCard({
   onEdit,
   onDelete,
   onMove,
+  onMoveToWish,
 }: Props) {
   const cat = CATS[place.category];
 
@@ -70,6 +73,17 @@ export default function PlaceCard({
 
       <div className="card-foot">
         <div className="links">
+          {onMoveToWish && (
+            <button
+              type="button"
+              className="btn-link wish-out-btn"
+              title="위시리스트로 빼기"
+              aria-label={`${place.title} 위시로 빼기`}
+              onClick={stopAnd(() => onMoveToWish(place))}
+            >
+              ♥ 위시로 빼기
+            </button>
+          )}
           {hasCoords(place) ? (
             <a
               className="btn-link primary"
