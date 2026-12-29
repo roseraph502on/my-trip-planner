@@ -223,7 +223,8 @@ a {
   min-width: 0;
 }
 .user-name {
-  max-width: 96px;
+  display: inline-block;
+  max-width: 80px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3505,7 +3506,7 @@ a {
   gap: 5px;
 }
 .planner-topbar .user-name {
-  max-width: 64px;
+  max-width: 56px;
 }
 .trip-back-btn {
   padding: 6px 9px;

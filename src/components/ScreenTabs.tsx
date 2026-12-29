@@ -8,9 +8,8 @@ interface Props {
 
 /**
  * 상단 헤더용 화면 전환 — 내 여행 ↔ 🌍 여행 가이드
- * 현재 있는 페이지 탭은 이모지만 컴팩트하게, 이동할 수 있는 반대쪽 탭에 이름을 표시한다.
- *  - 내 여행 활성:   [🧳]  [🌍 여행 가이드]
- *  - 여행 가이드 활성: [🧳 내 여행]  [🌍]
+ *  - 일반(넓은 화면): 양쪽 모두 [🧳 내 여행] [🌍 여행 가이드] 표시
+ *  - compact(여행 상세 470px 패널): 1줄 유지를 위해 이모지만 [🧳] [🌍] 표시
  * 두 탭 모두 title / aria-label 로 ‘내 여행’ / ‘여행 가이드’ 접근성을 유지한다.
  */
 export default function ScreenTabs({ active, onPlanner, onGuide, compact = false }: Props) {
@@ -32,7 +31,7 @@ export default function ScreenTabs({ active, onPlanner, onGuide, compact = false
         aria-label="내 여행"
       >
         <span aria-hidden="true">🧳</span>
-        {!plannerOn && ' 내 여행'}
+        {!compact && ' 내 여행'}
       </button>
       <button
         type="button"
@@ -44,7 +43,7 @@ export default function ScreenTabs({ active, onPlanner, onGuide, compact = false
         aria-label="여행 가이드"
       >
         <span aria-hidden="true">🌍</span>
-        {!guideOn && ' 여행 가이드'}
+        {!compact && ' 여행 가이드'}
       </button>
     </nav>
   );
