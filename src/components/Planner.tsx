@@ -86,8 +86,14 @@ function TripDetail({
   const topbar = (
     <header className="appbar planner-topbar">
       <div className="appbar-left">
-        <button type="button" className="btn btn-ghost btn-sm" onClick={backToTripList}>
-          ← 여행 목록
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm trip-back-btn"
+          onClick={backToTripList}
+          title="여행 목록"
+          aria-label="여행 목록"
+        >
+          <span aria-hidden="true">←</span>
         </button>
         {topNav && <span className="detail-topnav">{topNav}</span>}
       </div>
@@ -389,10 +395,12 @@ function TripWorkspace({
           <div className="appbar-left">
             <button
               type="button"
-              className="btn btn-ghost btn-sm"
+              className="btn btn-ghost btn-sm trip-back-btn"
               onClick={backToTripList}
+              title="여행 목록"
+              aria-label="여행 목록"
             >
-              ← 여행 목록
+              <span aria-hidden="true">←</span>
             </button>
             {topNav && <span className="detail-topnav">{topNav}</span>}
           </div>

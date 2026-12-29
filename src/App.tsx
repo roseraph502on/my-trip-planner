@@ -24,21 +24,27 @@ import {
   type AppRoute,
 } from './utils/router';
 
-/** 상단 헤더 우측 — 내 계정 바로 왼쪽의 ‘♡ 위시리스트’ 버튼 (모든 워크스페이스 화면 공통) */
-function HeaderWishButton({ onClick }: { onClick: () => void }) {
+/** 상단 헤더 우측 — 내 계정 바로 왼쪽의 ‘♡ 위시리스트’ 버튼 (모든 워크스페이스 화면 공통)
+ *  compact: 여행 상세(470px 패널)용 — 하트 아이콘(+개수 배지)만 표시 */
+function HeaderWishButton({ onClick, compact = false }: { onClick: () => void; compact?: boolean }) {
   const items = useWishlist();
+  const label = compact
+    ? '위시리스트'
+    : items.length > 0
+      ? `나의 위시리스트 열기 (${items.length}개)`
+      : '나의 위시리스트 열기';
   return (
     <button
       type="button"
-      className="btn btn-ghost btn-sm wish-header-btn"
+      className={`btn btn-ghost btn-sm wish-header-btn${compact ? ' compact' : ''}`}
       onClick={onClick}
-      title="나의 위시리스트 열기"
-      aria-label={items.length > 0 ? `나의 위시리스트 열기 (${items.length}개)` : '나의 위시리스트 열기'}
+      title={compact ? '위시리스트' : '나의 위시리스트 열기'}
+      aria-label={label}
     >
       <span className="wh-heart" aria-hidden="true">
         ♡
       </span>
-      <span className="wh-label">위시리스트</span>
+      {!compact && <span className="wh-label">위시리스트</span>}
       {items.length > 0 && <span className="wish-count">{items.length}</span>}
     </button>
   );
@@ -246,27 +252,30 @@ function AppInner() {
 function WorkspaceScreen({
   api,
   route,
-  headerRight,
+  renderHeaderRight,
   listBack,
 }: {
   api: PlannerApi;
   route: AppRoute;
-  headerRight: ReactNode;
+  renderHeaderRight: (compact: boolean) => ReactNode;
   listBack?: { label: string; onClick: () => void };
 }) {
   if (route.name === 'guide' || route.name === 'city') {
-    return <Guide api={api} headerRight={headerRight} />;
+    return <Guide api={api} headerRight={renderHeaderRight(false)} />;
   }
   const activeTripId = route.name === 'trip' ? route.tripId : null;
+  // 여행 상세의 470px 패널 헤더는 아이콘 전용 컴팩트 레이아웃(한 줄 유지)
+  const compact = activeTripId !== null;
   return (
     <Planner
       api={api}
       activeTripId={activeTripId}
       listBack={listBack}
-      headerRight={headerRight}
+      headerRight={renderHeaderRight(compact)}
       topNav={
         <ScreenTabs
           active="planner"
+          compact={compact}
           onPlanner={() => {}}
           onGuide={() => pushRoute({ name: 'guide' })}
         />
@@ -301,10 +310,10 @@ function DemoWorkspace({
   const api = useDemoPlanner(push);
   useWorkspaceRouting(api, route, push, { ready: true });
   const wishlistOpen = route.name === 'wishlist';
-  const headerRight = (
+  const renderHeaderRight = (compact: boolean) => (
     <>
       <span className="mode-badge">데모 체험</span>
-      <HeaderWishButton onClick={() => pushRoute({ name: 'wishlist' })} />
+      <HeaderWishButton compact={compact} onClick={() => pushRoute({ name: 'wishlist' })} />
       <button type="button" className="btn btn-google btn-sm" onClick={onSignIn}>
         Google로 로그인
       </button>
@@ -317,14 +326,14 @@ function DemoWorkspace({
         <WorkspaceScreen
           api={api}
           route={{ name: 'home' }}
-          headerRight={headerRight}
+          renderHeaderRight={renderHeaderRight}
           listBack={{ label: '체험 종료', onClick: onExit }}
         />
       ) : (
         <WorkspaceScreen
           api={api}
           route={route}
-          headerRight={headerRight}
+          renderHeaderRight={renderHeaderRight}
           listBack={{ label: '체험 종료', onClick: onExit }}
         />
       )}
@@ -381,9 +390,9 @@ function LiveWorkspace({
   });
 
   const wishlistOpen = route.name === 'wishlist';
-  const headerRight = (
+  const renderHeaderRight = (compact: boolean) => (
     <>
-      <HeaderWishButton onClick={() => pushRoute({ name: 'wishlist' })} />
+      <HeaderWishButton compact={compact} onClick={() => pushRoute({ name: 'wishlist' })} />
       <span className="user-chip" title={user.email}>
         <Avatar name={user.name} photoURL={user.photoURL} size={24} />
         <span className="user-name">{user.name}</span>
@@ -397,9 +406,9 @@ function LiveWorkspace({
   return (
     <>
       {wishlistOpen ? (
-        <WorkspaceScreen api={api} route={{ name: 'home' }} headerRight={headerRight} />
+        <WorkspaceScreen api={api} route={{ name: 'home' }} renderHeaderRight={renderHeaderRight} />
       ) : (
-        <WorkspaceScreen api={api} route={route} headerRight={headerRight} />
+        <WorkspaceScreen api={api} route={route} renderHeaderRight={renderHeaderRight} />
       )}
       {wishlistOpen && <WorkspaceWishlist api={api} />}
     </>
