@@ -19,6 +19,7 @@ import {
   replaceRoute,
   useRoute,
 } from '../utils/router';
+import AiPlanDialog from './AiPlanDialog';
 import Avatar from './Avatar';
 import BudgetItemDialog from './BudgetItemDialog';
 import BudgetView from './BudgetView';
@@ -155,6 +156,7 @@ type DialogState =
   | { kind: 'budget'; mode: 'edit'; item: BudgetItem }
   | { kind: 'checklist'; mode: 'create' }
   | { kind: 'checklist'; mode: 'edit'; item: ChecklistItem }
+  | { kind: 'ai-plan' }
   | { kind: 'confirm-delete-place'; place: Place }
   | { kind: 'confirm-delete-budget'; item: BudgetItem }
   | { kind: 'confirm-delete-checklist'; item: ChecklistItem };
@@ -531,19 +533,34 @@ function TripWorkspace({
             />
           )}
           {view === 'itinerary' && (
-            <ItineraryView
-              places={schedulePlaces}
-              daysMeta={daysMeta}
-              dayTitles={trip.dayTitles}
-              activeDay={activeDay}
-              active={active}
-              onCardClick={handleCardClick}
-              onAddPlace={(d) => setDialog({ kind: 'place', mode: 'create', day: d })}
-              onEditPlace={(p) => setDialog({ kind: 'place', mode: 'edit', place: p })}
-              onDeletePlace={(p) => setDialog({ kind: 'confirm-delete-place', place: p })}
-              onMovePlace={(p, dir) => void api.movePlace(p.id, dir)}
-              onMoveToWish={(p) => void movePlaceToDay(p, 0)}
-            />
+            <>
+              <div className="ai-plan-bar">
+                <button
+                  type="button"
+                  className="btn btn-ai ai-plan-open"
+                  onClick={() => setDialog({ kind: 'ai-plan' })}
+                  title="AI 일정 추천"
+                >
+                  <span aria-hidden="true">✨</span> AI 일정 추천
+                </button>
+                <span className="ai-plan-hint">
+                  여행 조건만 고르면 Gemini가 동선을 짜서 일정에 넣어 드려요
+                </span>
+              </div>
+              <ItineraryView
+                places={schedulePlaces}
+                daysMeta={daysMeta}
+                dayTitles={trip.dayTitles}
+                activeDay={activeDay}
+                active={active}
+                onCardClick={handleCardClick}
+                onAddPlace={(d) => setDialog({ kind: 'place', mode: 'create', day: d })}
+                onEditPlace={(p) => setDialog({ kind: 'place', mode: 'edit', place: p })}
+                onDeletePlace={(p) => setDialog({ kind: 'confirm-delete-place', place: p })}
+                onMovePlace={(p, dir) => void api.movePlace(p.id, dir)}
+                onMoveToWish={(p) => void movePlaceToDay(p, 0)}
+              />
+            </>
           )}
           {view === 'budget' && (
             <BudgetView
@@ -615,6 +632,21 @@ function TripWorkspace({
       </section>
 
       {/* ── 다이얼로그 ─────────────────────────────────── */}
+      {dialog.kind === 'ai-plan' && (
+        <AiPlanDialog
+          api={api}
+          trip={trip}
+          daysMeta={daysMeta}
+          wishPlaces={wishPlaces}
+          schedulePlaces={schedulePlaces}
+          onClose={() => setDialog({ kind: 'none' })}
+          onAdded={() => {
+            setDay('all');
+            setFitSignal((s) => s + 1);
+            scrollContentTop();
+          }}
+        />
+      )}
       {dialog.kind === 'trip-edit' && (
         <TripDialog
           mode="edit"
