@@ -47,7 +47,14 @@ declare const process: { env: Record<string, string | undefined> };
 export const config = { maxDuration: 30 };
 
 const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
-const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+/** 2026-12 기준 Google AI Studio 무료 티어 사용 가능 모델 자동 폴백 순서 */
+const DEFAULT_MODEL_CANDIDATES = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.6-flash',
+  'gemini-3.8-flash',
+  'gemini-2.5-flash-lite',
+];
 
 const MIN_DAYS = 1;
 const MAX_DAYS = 14;
@@ -579,55 +586,76 @@ export default async function handler(req: AiPlanRequest, res: AiPlanResponse): 
   }
   const planReq = parsed.value;
 
-  const model =
-    (process.env.GEMINI_MODEL ?? '').trim().replace(/[^a-zA-Z0-9._-]/g, '') || DEFAULT_GEMINI_MODEL;
+  const envModel = (process.env.GEMINI_MODEL ?? '').trim().replace(/[^a-zA-Z0-9._-]/g, '');
+  const candidates = Array.from(
+    new Set(envModel ? [envModel, ...DEFAULT_MODEL_CANDIDATES] : DEFAULT_MODEL_CANDIDATES),
+  );
 
-  const generationConfig: Record<string, unknown> = {
-    responseMimeType: 'application/json',
-    temperature: 0.7,
-    maxOutputTokens: 8192,
+  const systemInstruction = {
+    parts: [
+      {
+        text: '당신은 여행 일정을 JSON으로 설계하는 한국어 여행 플래너입니다. 반드시 요청한 JSON 스키마만 출력하고, 추측할 수 없는 상호명은 지어내지 않습니다.',
+      },
+    ],
   };
-  // Gemini 2.5 Flash 계열은 사고(thinking)를 끄면 응답이 훨씬 빠르고 토큰도 아낀다.
-  if (/^gemini-2\.5-flash/i.test(model)) {
-    generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  const contents = [{ role: 'user', parts: [{ text: buildPrompt(planReq) }] }];
+
+  let upstream: Response | null = null;
+  let rawText = '';
+  let usedModel = candidates[0] ?? DEFAULT_GEMINI_MODEL;
+
+  for (let i = 0; i < candidates.length; i++) {
+    const model = candidates[i];
+    usedModel = model;
+    const generationConfig: Record<string, unknown> = {
+      responseMimeType: 'application/json',
+      temperature: 0.7,
+      maxOutputTokens: 8192,
+    };
+    if (/^gemini-2\.5-flash/i.test(model)) {
+      generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    }
+
+    try {
+      upstream = await fetch(`${GEMINI_ENDPOINT}/${encodeURIComponent(model)}:generateContent`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
+        body: JSON.stringify({ systemInstruction, contents, generationConfig }),
+        signal: AbortSignal.timeout(25000),
+      });
+    } catch (err) {
+      const name = err instanceof Error ? err.name : 'Error';
+      console.error(`[ai-plan] Gemini fetch failed (${model}):`, redact(name, apiKey));
+      if (i < candidates.length - 1) continue;
+      sendError(
+        res,
+        502,
+        'AI_UPSTREAM_ERROR',
+        'Gemini 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.',
+      );
+      return;
+    }
+
+    rawText = await upstream.text().catch(() => '');
+    if (upstream.ok) break;
+
+    const isModelMissing =
+      upstream.status === 404 ||
+      (upstream.status === 400 && /not found|not supported|deprecated|invalid model/i.test(rawText));
+    if (isModelMissing && i < candidates.length - 1) {
+      console.warn(`[ai-plan] Model unavailable (${model}, HTTP ${upstream.status}), trying next fallback`);
+      continue;
+    }
+    break;
   }
 
-  const geminiBody = {
-    systemInstruction: {
-      parts: [
-        {
-          text: '당신은 여행 일정을 JSON으로 설계하는 한국어 여행 플래너입니다. 반드시 요청한 JSON 스키마만 출력하고, 추측할 수 없는 상호명은 지어내지 않습니다.',
-        },
-      ],
-    },
-    contents: [{ role: 'user', parts: [{ text: buildPrompt(planReq) }] }],
-    generationConfig,
-  };
-
-  let upstream: Response;
-  try {
-    upstream = await fetch(`${GEMINI_ENDPOINT}/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
-      },
-      body: JSON.stringify(geminiBody),
-      signal: AbortSignal.timeout(25000),
-    });
-  } catch (err) {
-    const name = err instanceof Error ? err.name : 'Error';
-    console.error('[ai-plan] Gemini fetch failed:', redact(name, apiKey));
-    sendError(
-      res,
-      502,
-      'AI_UPSTREAM_ERROR',
-      'Gemini 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.',
-    );
+  if (!upstream) {
+    sendError(res, 502, 'AI_UPSTREAM_ERROR', 'Gemini 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.');
     return;
   }
-
-  const rawText = await upstream.text().catch(() => '');
 
   if (!upstream.ok) {
     let detail = '';
@@ -639,8 +667,8 @@ export default async function handler(req: AiPlanRequest, res: AiPlanResponse): 
     }
     // 키가 섞일 수 있으니 로그·분류 모두 마스킹한 문자열만 사용한다.
     const safeDetail = redact(detail, apiKey);
-    console.error(`[ai-plan] Gemini error HTTP ${upstream.status}: ${safeDetail.slice(0, 300)}`);
-    const mapped = mapGeminiError(upstream.status, safeDetail, model);
+    console.error(`[ai-plan] Gemini error HTTP ${upstream.status} (${usedModel}): ${safeDetail.slice(0, 300)}`);
+    const mapped = mapGeminiError(upstream.status, safeDetail, usedModel);
     sendError(res, mapped.status, mapped.code, mapped.error);
     return;
   }
